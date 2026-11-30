@@ -2,6 +2,7 @@
 
 import os
 
+from pyx2cscope.parser import generic_parser
 from pyx2cscope.parser.generic_parser import GenericParser
 from pyx2cscope.variable.variable_factory import FileType
 from pyx2cscope.x2cscope import X2CScope
@@ -227,6 +228,15 @@ class TestParser:
         assert sfr_reloaded is not None, "reloaded SFR should be available"
         assert sfr_reloaded.info.name == sfr_name, "reloaded SFR name mismatch"
         assert len(x2c_reloaded.list_sfr()) == 1, "import loaded more than one SFR"
+
+
+def test_dwarf_expression_parser_is_reused(mocker):
+    """The DWARF expression parser is created once per DWARF format, not once per expression."""
+    max_parsers = 2
+    spy = mocker.spy(generic_parser, "DWARFExprParser")
+    parser = GenericParser(os.path.join(os.path.dirname(data.__file__), "MCAF_ZSMT_dsPIC33CK.elf"))
+    assert parser.get_var_info("motor.dalphabetaOut[1].beta") is not None
+    assert 0 < spy.call_count <= max_parsers
 
 
 class TestArrayOfStructs:
