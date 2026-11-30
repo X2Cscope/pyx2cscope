@@ -160,12 +160,14 @@ over `logging`.
 
 - `x2cscope.list_variables()` and `x2cscope.list_sfr()` return the names found in the ELF file.
 - `x2cscope.get_variable("name")` returns a `Variable`, or `None` if the name is unknown. Struct
-  members and array elements use C syntax: `"motor.apiData.velocityReference"`, `"my_array2D[1][0]"`.
+  members and array elements use C syntax: `"motor.apiData.velocityReference"`, `"my_array2D[1][0]"`,
+  and for arrays of structs the index follows the array: `"wizards[3].batman1.zowie"`.
   Use `get_variable("NAME", sfr=True)` for peripheral registers (SFRs).
 - `var.get_value()` reads from the target. Arrays return a flat list. On a communication error it
   logs the error and returns `None`.
 - `var.set_value(value)` writes to the target and raises `ValueError` if the value is outside the
-  range of the variable's type. Array elements can also be written with `var[index] = value`.
+  range of the variable's type (for bitfields: the range of the field width; only the field's bits
+  are changed). Array elements can also be written with `var[index] = value`.
 
 ### Scope: channels, sampling, triggers and data
 

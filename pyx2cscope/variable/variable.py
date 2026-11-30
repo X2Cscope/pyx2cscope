@@ -158,7 +158,10 @@ class Variable:
     def _get_bit_value(self, byte_value: Number):
         """Extract the valid data in case of a union with bit size and offset."""
         shift = (8 * self.info.byte_size) - (self.info.bit_offset + self.info.bit_size)
-        return (byte_value >> shift) & ((1 << self.info.bit_size) - 1)
+        value = (byte_value >> shift) & ((1 << self.info.bit_size) - 1)
+        if self.is_signed() and value & (1 << (self.info.bit_size - 1)):
+            value -= 1 << self.info.bit_size  # sign-extend a signed bitfield
+        return value
 
     def _set_bit_value(self, value: Number):
         """Insert data into the correct bit position in case of a union with bit size and offset."""
@@ -197,6 +200,13 @@ class Variable:
             ValueError: if value is outside min-max range.
         """
         min_value, max_value = self._get_min_max_values()
+        if self.info.bit_size != 0:
+            # A bitfield only holds bit_size bits, regardless of its underlying type
+            if self.is_signed():
+                field_min, field_max = -(1 << (self.info.bit_size - 1)), (1 << (self.info.bit_size - 1)) - 1
+            else:
+                field_min, field_max = 0, (1 << self.info.bit_size) - 1
+            min_value, max_value = max(min_value, field_min), min(max_value, field_max)
         if value > max_value or value < min_value:
             raise ValueError(
                 f"Value = {value}: Expected in range {min_value} to {max_value}"
