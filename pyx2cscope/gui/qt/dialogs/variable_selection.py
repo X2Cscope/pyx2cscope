@@ -2,6 +2,7 @@
 
 from typing import List, Optional
 
+from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -9,8 +10,11 @@ from PyQt5.QtWidgets import (
     QHBoxLayout,
     QLineEdit,
     QListWidget,
+    QListWidgetItem,
     QVBoxLayout,
 )
+
+from pyx2cscope.gui.search import more_matches_text, search_names
 
 
 class VariableSelectionDialog(QDialog):
@@ -71,10 +75,8 @@ class VariableSelectionDialog(QDialog):
 
         # Variable list
         self.variable_list = QListWidget(self)
-        if self._show_clear:
-            self.variable_list.addItem("[ Clear ]")
-        self.variable_list.addItems(self._active_list)
         self.variable_list.itemDoubleClicked.connect(self._accept_selection)
+        self._filter_variables("")
         layout.addWidget(self.variable_list)
 
         # OK/Cancel buttons
@@ -93,8 +95,6 @@ class VariableSelectionDialog(QDialog):
         Args:
             state: Qt checkbox state (Qt.Checked or Qt.Unchecked).
         """
-        from PyQt5.QtCore import Qt
-
         self._active_list = (
             self._sfr_variables if state == Qt.Checked else self._variables
         )
@@ -104,14 +104,21 @@ class VariableSelectionDialog(QDialog):
     def _filter_variables(self, text: str):
         """Filter the variables based on user input in the search bar.
 
+        Only the first MAX_SEARCH_RESULTS matches are listed. If there are more, a disabled hint item
+        at the end tells the user to type more of the name.
+
         Args:
             text: The input text to filter variables.
         """
         self.variable_list.clear()
         if self._show_clear:
             self.variable_list.addItem("[ Clear ]")
-        filtered = [var for var in self._active_list if text.lower() in var.lower()]
+        filtered, total = search_names(self._active_list, text)
         self.variable_list.addItems(filtered)
+        if total > len(filtered):
+            hint = QListWidgetItem(more_matches_text(total, len(filtered)))
+            hint.setFlags(Qt.NoItemFlags)  # not selectable, ignores double-clicks
+            self.variable_list.addItem(hint)
 
     def _accept_selection(self):
         """Accept the selection when a variable is chosen from the list."""
