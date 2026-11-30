@@ -311,7 +311,11 @@ class GenericParser(ElfParser):
         base_type_die = self._get_base_type_die(end_die)
         self._process_end_die(members, base_type_die, member_name, offset)
         if members:
-            idx_size = sum(item["byte_size"] for item in members.values())
+            # Size of one array element, taken from DWARF. Summing the member sizes is wrong for
+            # unions (overlapping members), padded structs and nested arrays.
+            idx_size = self._get_type_byte_size(base_type_die)
+            if not idx_size:
+                idx_size = sum(item["byte_size"] or 0 for item in members.values())
             # Generate array variable
             array_members[member_name] = {
                 "type": members[next(iter(members))]["type"] if len(members) == 1 else "array",
@@ -324,11 +328,13 @@ class GenericParser(ElfParser):
             }
 
             # Generate array members, e.g.: array[0], array[1], ..., array[i]
+            # The index belongs right after the array name: for an array of structs or unions
+            # the members follow the index, e.g. array[0].member, not array.member[0].
             ranges = [range(d) for d in array_dimensions]
             for idx, idx_tuple in enumerate(product(*ranges)):
                 idx_str = ''.join(f'[{i}]' for i in idx_tuple)
                 for name, values in members.items():
-                    element_name = name + idx_str
+                    element_name = member_name + idx_str + name[len(member_name):]
                     array_members[element_name] = values.copy()
                     array_members[element_name]["address_offset"] += idx * idx_size
 
@@ -427,6 +433,27 @@ class GenericParser(ElfParser):
                     member[member_name]["bit_offset"] = bit_offset
                 members.update(member)
         return members
+
+    def _get_type_byte_size(self, type_die):
+        """Return the byte size of a DWARF type, following typedefs and qualifiers.
+
+        Args:
+            type_die: The DIE of the type (base, typedef, struct, union, array, ...).
+
+        Returns:
+            int or None: The size of the type in bytes, or None if it cannot be determined.
+        """
+        while type_die is not None:
+            byte_size_attr = type_die.attributes.get("DW_AT_byte_size")
+            if byte_size_attr is not None:
+                return byte_size_attr.value
+            if type_die.tag == "DW_TAG_array_type":
+                element_size = self._get_type_byte_size(self._get_base_type_die(type_die))
+                if element_size is None:
+                    return None
+                return element_size * math.prod(self._get_array_dimensions(type_die))
+            type_die = self._get_base_type_die(type_die)
+        return None
 
     @staticmethod
     def _get_array_dimensions(type_die):
