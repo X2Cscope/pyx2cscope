@@ -1,7 +1,7 @@
-:py:mod:`pyx2cscope.vscode`
-===========================
+:py:mod:`pyx2cscope.utils.vscode`
+=================================
 
-.. py:module:: pyx2cscope.vscode
+.. py:module:: pyx2cscope.utils.vscode
 
 .. autoapi-nested-parse::
 
@@ -28,17 +28,17 @@ Functions
 
 .. autoapisummary::
 
-   pyx2cscope.vscode._scan_json
-   pyx2cscope.vscode._skip_comment
-   pyx2cscope.vscode._skip_trailing_comma
-   pyx2cscope.vscode._strip_jsonc
-   pyx2cscope.vscode._load_jsonc
-   pyx2cscope.vscode.find_mplab_project
-   pyx2cscope.vscode.get_elf_images
-   pyx2cscope.vscode._get_launcher
-   pyx2cscope.vscode._to_task_path
-   pyx2cscope.vscode.build_tasks
-   pyx2cscope.vscode.write_vscode_tasks
+   pyx2cscope.utils.vscode._scan_json
+   pyx2cscope.utils.vscode._skip_comment
+   pyx2cscope.utils.vscode._skip_trailing_comma
+   pyx2cscope.utils.vscode._strip_jsonc
+   pyx2cscope.utils.vscode._load_jsonc
+   pyx2cscope.utils.vscode.find_mplab_project
+   pyx2cscope.utils.vscode.get_elf_images
+   pyx2cscope.utils.vscode._get_launcher
+   pyx2cscope.utils.vscode._to_task_path
+   pyx2cscope.utils.vscode.build_tasks
+   pyx2cscope.utils.vscode.write_vscode_tasks
 
 
 
@@ -47,14 +47,12 @@ Attributes
 
 .. autoapisummary::
 
-   pyx2cscope.vscode.TASK_LABEL
-   pyx2cscope.vscode.TASKS_FILE_NAME
-   pyx2cscope.vscode.TASKS_VERSION
-   pyx2cscope.vscode.MPLAB_PROJECT_SUFFIX
-   pyx2cscope.vscode.VSCODE_DIR_NAME
-   pyx2cscope.vscode.BACKUP_SUFFIX
-   pyx2cscope.vscode.DEFAULT_PORT
-   pyx2cscope.vscode._MAX_PARENT_LEVELS
+   pyx2cscope.utils.vscode.TASK_LABEL
+   pyx2cscope.utils.vscode.TASKS_FILE_NAME
+   pyx2cscope.utils.vscode.TASKS_VERSION
+   pyx2cscope.utils.vscode.BACKUP_SUFFIX
+   pyx2cscope.utils.vscode.DEFAULT_PORT
+   pyx2cscope.utils.vscode._MAX_PARENT_LEVELS
 
 
 .. py:data:: TASK_LABEL
@@ -69,16 +67,6 @@ Attributes
 
 .. py:data:: TASKS_VERSION
    :value: '2.0.0'
-
-   
-
-.. py:data:: MPLAB_PROJECT_SUFFIX
-   :value: '.mplab.json'
-
-   
-
-.. py:data:: VSCODE_DIR_NAME
-   :value: '.vscode'
 
    
 

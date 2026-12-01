@@ -4,7 +4,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Command-Line Interface &mdash; pyX2Cscope 0.7.3 documentation</title>
+  <title>Command-Line Interface &mdash; pyX2Cscope 0.7.4 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=19f00094" />
       <link rel="stylesheet" type="text/css" href="_static/graphviz.css?v=eafc0fe6" />
@@ -17,7 +17,7 @@
   
         <script src="_static/jquery.js?v=5d32c60e"></script>
         <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-        <script src="_static/documentation_options.js?v=c98573da"></script>
+        <script src="_static/documentation_options.js?v=020ce317"></script>
         <script src="_static/doctools.js?v=888ff710"></script>
         <script src="_static/sphinx_highlight.js?v=dc90522c"></script>
     <script src="_static/js/theme.js"></script>
@@ -39,7 +39,7 @@
             pyX2Cscope
           </a>
               <div class="version">
-                0.7.3
+                0.7.4
               </div>
 <div role="search">
   <form id="rtd-search-form" class="wy-form" action="search.html" method="get">
@@ -109,6 +109,10 @@ the application loads the ELF and connects to the target immediately.</p>
 </pre></div>
 </div>
 <p><code class="docutils literal notranslate"><span class="pre">pyx2cscope</span> <span class="pre">--help</span></code> lists all arguments.</p>
+<p>With pip, the Qt GUI needs the <code class="docutils literal notranslate"><span class="pre">pyx2cscope[qt]</span></code> extra and the Web GUI the <code class="docutils literal notranslate"><span class="pre">pyx2cscope[web]</span></code> extra
+(<code class="docutils literal notranslate"><span class="pre">pyx2cscope[gui]</span></code> installs both, see <a class="reference internal" href="install.html"><span class="doc">Installation</span></a>). If the extra is missing, pyX2Cscope stops and
+prints the <code class="docutils literal notranslate"><span class="pre">pip</span> <span class="pre">install</span></code> command to run. <code class="docutils literal notranslate"><span class="pre">--help</span></code>, <code class="docutils literal notranslate"><span class="pre">--version</span></code> and <code class="docutils literal notranslate"><span class="pre">--vscode-task</span></code> work without
+any extra. The standalone executable always contains both GUIs, numpy and matplotlib.</p>
 <section id="quick-reference">
 <h2>Quick reference<a class="headerlink" href="#quick-reference" title="Link to this heading"></a></h2>
 <table class="docutils align-default">

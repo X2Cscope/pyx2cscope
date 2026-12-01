@@ -4,7 +4,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Examples &mdash; pyX2Cscope 0.7.3 documentation</title>
+  <title>Examples &mdash; pyX2Cscope 0.7.4 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=19f00094" />
       <link rel="stylesheet" type="text/css" href="_static/graphviz.css?v=eafc0fe6" />
@@ -17,7 +17,7 @@
   
         <script src="_static/jquery.js?v=5d32c60e"></script>
         <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-        <script src="_static/documentation_options.js?v=c98573da"></script>
+        <script src="_static/documentation_options.js?v=020ce317"></script>
         <script src="_static/doctools.js?v=888ff710"></script>
         <script src="_static/sphinx_highlight.js?v=dc90522c"></script>
     <script src="_static/js/theme.js"></script>
@@ -39,7 +39,7 @@
             pyX2Cscope
           </a>
               <div class="version">
-                0.7.3
+                0.7.4
               </div>
 <div role="search">
   <form id="rtd-search-form" class="wy-form" action="search.html" method="get">
@@ -56,6 +56,7 @@
 <li class="toctree-l1"><a class="reference internal" href="gui.html">Graphical User Interfaces</a></li>
 <li class="toctree-l1"><a class="reference internal" href="FW_Support.html">Firmware Support</a></li>
 <li class="toctree-l1 current"><a class="current reference internal" href="#">Examples</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="#minimal-gui">Minimal GUI</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#examplemcaf">ExampleMCAF</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#sfr-example">SFR_Example</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#live-scope-and-saving-data-to-csv-file">Live Scope and saving data to CSV file.</a></li>
@@ -92,7 +93,29 @@
              
   <section id="examples">
 <h1>Examples<a class="headerlink" href="#examples" title="Link to this heading"></a></h1>
-<p>Some examples are available under pyx2cscope.examples</p>
+<p>Some examples are available under pyx2cscope.examples. Install what they need with
+<code class="docutils literal notranslate"><span class="pre">pip</span> <span class="pre">install</span> <span class="pre">&quot;pyx2cscope[examples]&quot;</span></code> (numpy, matplotlib and pandas).</p>
+<section id="minimal-gui">
+<h2>Minimal GUI<a class="headerlink" href="#minimal-gui" title="Link to this heading"></a></h2>
+<p><code class="docutils literal notranslate"><span class="pre">minimal_gui.py</span></code> is a starting point for your own user interface. It uses only the public pyX2Cscope
+API and Tkinter, which ships with Python, so it runs after a plain <code class="docutils literal notranslate"><span class="pre">pip</span> <span class="pre">install</span> <span class="pre">pyx2cscope</span></code> without
+Qt or any extra:</p>
+<ul class="simple">
+<li><p>Pick a variable from the dropdown, which lists every variable of the ELF file, and press <strong>Watch</strong>.
+Typing in the dropdown narrows it to the names that contain the text. The values in the list are
+refreshed every 250 ms.</p></li>
+<li><p>Select a row, type a value (decimal, <code class="docutils literal notranslate"><span class="pre">0x..</span></code> or a float) and press <strong>Write</strong>. Values outside the
+variable’s range, e.g. too large for a bitfield, are reported in a dialog and not written.</p></li>
+<li><p><strong>Remove</strong> takes the selected variable off the list.</p></li>
+</ul>
+<p>The ELF file and COM port come from <code class="docutils literal notranslate"><span class="pre">config.ini</span></code> (see <code class="docutils literal notranslate"><span class="pre">pyx2cscope.utils</span></code>); the status line shows which
+ELF file was loaded. If a variable is missing from the dropdown, check that <code class="docutils literal notranslate"><span class="pre">config.ini</span></code> points to the
+ELF of the firmware running on the board:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>python<span class="w"> </span>minimal_gui.py
+</pre></div>
+</div>
+<p>The full Qt GUI in <code class="docutils literal notranslate"><span class="pre">pyx2cscope/gui/qt</span></code> is the reference for a larger application.</p>
+</section>
 <section id="examplemcaf">
 <h2>ExampleMCAF<a class="headerlink" href="#examplemcaf" title="Link to this heading"></a></h2>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span>

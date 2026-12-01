@@ -180,6 +180,10 @@ When the variable selection dialog opens, an **SFR** checkbox appears next to th
 
 The checkbox is disabled (greyed out) if the connected ELF file contains no SFR entries.
 
+The list shows at most 1000 matches. Every array element and struct member is listed separately,
+so an ELF can contain tens of thousands of names; when there are more matches, the last line
+shows how many are hidden. Type more of the name (e.g. `motor.dalphabetaOut[1].`) to narrow the list.
+
 Once an SFR is selected and confirmed, it is retrieved with `sfr=True` internally so it is
 mapped to its fixed hardware address. From that point it behaves exactly like any other
 variable — values can be read, polled live (WatchView), or captured as a scope channel

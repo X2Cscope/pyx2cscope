@@ -92,9 +92,14 @@ Attributes
       Return alternate names for SFR bitfield members.
 
 
-   .. py:method:: _add_sfr_aliases(register_name: str, target_map: dict[str, pyx2cscope.variable.variable.VariableInfo])
+   .. py:method:: _add_sfr_aliases(register_name: str, target_map: dict[str, pyx2cscope.variable.variable.VariableInfo], member_names)
 
       Add convenience aliases for parsed SFR bitfield members.
+
+      Args:
+          register_name: Name of the register, e.g. "LATEbits".
+          target_map: The register map that holds the members and receives the aliases.
+          member_names: Names of this register's members. Only these are scanned, not the whole map.
 
 
    .. py:method:: _get_base_type_die(current_die)
@@ -105,6 +110,21 @@ Attributes
    .. py:method:: _get_end_die(current_die)
 
       Find the end DIE of a type iteratively.
+
+
+   .. py:method:: _get_expr_parser(structs)
+
+      Return a DWARF expression parser for the given DWARF structs, creating it only once.
+
+      Creating a DWARFExprParser builds a dispatch table for all DWARF operations, which is
+      expensive. The table only depends on the DWARF format, so the parser is reused for every
+      expression of the same format; parse_expr() itself is stateless.
+
+      Args:
+          structs: The DWARF structs of the compilation unit.
+
+      Returns:
+          DWARFExprParser: The parser for this DWARF format.
 
 
    .. py:method:: _extract_address_from_expression(expr_value, structs)
@@ -189,6 +209,17 @@ Attributes
    .. py:method:: _process_structure_type(die, parent_name: str, offset=0)
 
       Recursively extracts structure members from a DWARF DIE, including arrays.
+
+
+   .. py:method:: _get_type_byte_size(type_die)
+
+      Return the byte size of a DWARF type, following typedefs and qualifiers.
+
+      Args:
+          type_die: The DIE of the type (base, typedef, struct, union, array, ...).
+
+      Returns:
+          int or None: The size of the type in bytes, or None if it cannot be determined.
 
 
    .. py:method:: _get_array_dimensions(type_die)

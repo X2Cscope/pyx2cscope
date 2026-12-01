@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>pyx2cscope.parser.generic_parser &mdash; pyX2Cscope 0.7.3 documentation</title>
+  <title>pyx2cscope.parser.generic_parser &mdash; pyX2Cscope 0.7.4 documentation</title>
       <link rel="stylesheet" type="text/css" href="../../../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../../../_static/css/theme.css?v=19f00094" />
       <link rel="stylesheet" type="text/css" href="../../../_static/graphviz.css?v=eafc0fe6" />
@@ -16,7 +16,7 @@
   
         <script src="../../../_static/jquery.js?v=5d32c60e"></script>
         <script src="../../../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-        <script src="../../../_static/documentation_options.js?v=c98573da"></script>
+        <script src="../../../_static/documentation_options.js?v=020ce317"></script>
         <script src="../../../_static/doctools.js?v=888ff710"></script>
         <script src="../../../_static/sphinx_highlight.js?v=dc90522c"></script>
     <script src="../../../_static/js/theme.js"></script>
@@ -36,7 +36,7 @@
             pyX2Cscope
           </a>
               <div class="version">
-                0.7.3
+                0.7.4
               </div>
 <div role="search">
   <form id="rtd-search-form" class="wy-form" action="../../../search.html" method="get">
@@ -132,6 +132,9 @@
 
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">elf_path</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""Initialize the GenericParser with the given ELF file path."""</span>
+        <span class="c1"># One DWARF expression parser per DWARF format. It must exist before super().__init__(),</span>
+        <span class="c1"># which parses the file.</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_expr_parsers</span> <span class="o">=</span> <span class="p">{}</span>
         <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="n">elf_path</span><span class="p">)</span>
 
         <span class="c1"># These variables are used as local holders during the file parsing</span>
@@ -228,7 +231,7 @@
             <span class="p">)</span>
 
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">is_sfr</span><span class="p">:</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_add_sfr_aliases</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">var_name</span><span class="p">,</span> <span class="n">target_map</span><span class="p">)</span></div>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_add_sfr_aliases</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">var_name</span><span class="p">,</span> <span class="n">target_map</span><span class="p">,</span> <span class="n">members</span><span class="o">.</span><span class="n">keys</span><span class="p">())</span></div>
 
 
     <span class="nd">@staticmethod</span>
@@ -248,12 +251,18 @@
 
 <div class="viewcode-block" id="GenericParser._add_sfr_aliases">
 <a class="viewcode-back" href="../../../autoapi/pyx2cscope/parser/generic_parser/index.html#pyx2cscope.parser.generic_parser.GenericParser._add_sfr_aliases">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="nf">_add_sfr_aliases</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">register_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">target_map</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">VariableInfo</span><span class="p">]):</span>
-<span class="w">        </span><span class="sd">"""Add convenience aliases for parsed SFR bitfield members."""</span>
-        <span class="n">register_entries</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">target_map</span><span class="o">.</span><span class="n">items</span><span class="p">())</span>
-        <span class="k">for</span> <span class="n">member_name</span><span class="p">,</span> <span class="n">variable_info</span> <span class="ow">in</span> <span class="n">register_entries</span><span class="p">:</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_add_sfr_aliases</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">register_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">target_map</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">VariableInfo</span><span class="p">],</span> <span class="n">member_names</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""Add convenience aliases for parsed SFR bitfield members.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            register_name: Name of the register, e.g. "LATEbits".</span>
+<span class="sd">            target_map: The register map that holds the members and receives the aliases.</span>
+<span class="sd">            member_names: Names of this register's members. Only these are scanned, not the whole map.</span>
+<span class="sd">        """</span>
+        <span class="k">for</span> <span class="n">member_name</span> <span class="ow">in</span> <span class="n">member_names</span><span class="p">:</span>
             <span class="k">if</span> <span class="ow">not</span> <span class="n">member_name</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="n">register_name</span> <span class="o">+</span> <span class="s2">"."</span><span class="p">):</span>
                 <span class="k">continue</span>
+            <span class="n">variable_info</span> <span class="o">=</span> <span class="n">target_map</span><span class="p">[</span><span class="n">member_name</span><span class="p">]</span>
             <span class="k">for</span> <span class="n">alias_name</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_sfr_alias_names</span><span class="p">(</span><span class="n">register_name</span><span class="p">,</span> <span class="n">member_name</span><span class="p">):</span>
                 <span class="k">if</span> <span class="n">alias_name</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">target_map</span><span class="p">:</span>
                     <span class="n">target_map</span><span class="p">[</span><span class="n">alias_name</span><span class="p">]</span> <span class="o">=</span> <span class="n">VariableInfo</span><span class="p">(</span>
@@ -303,6 +312,29 @@
         <span class="k">return</span> <span class="n">end_die</span><span class="p">,</span> <span class="n">ref_addr</span></div>
 
 
+<div class="viewcode-block" id="GenericParser._get_expr_parser">
+<a class="viewcode-back" href="../../../autoapi/pyx2cscope/parser/generic_parser/index.html#pyx2cscope.parser.generic_parser.GenericParser._get_expr_parser">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_get_expr_parser</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">structs</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""Return a DWARF expression parser for the given DWARF structs, creating it only once.</span>
+
+<span class="sd">        Creating a DWARFExprParser builds a dispatch table for all DWARF operations, which is</span>
+<span class="sd">        expensive. The table only depends on the DWARF format, so the parser is reused for every</span>
+<span class="sd">        expression of the same format; parse_expr() itself is stateless.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            structs: The DWARF structs of the compilation unit.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            DWARFExprParser: The parser for this DWARF format.</span>
+<span class="sd">        """</span>
+        <span class="n">key</span> <span class="o">=</span> <span class="p">(</span><span class="n">structs</span><span class="o">.</span><span class="n">little_endian</span><span class="p">,</span> <span class="n">structs</span><span class="o">.</span><span class="n">dwarf_format</span><span class="p">,</span> <span class="n">structs</span><span class="o">.</span><span class="n">address_size</span><span class="p">,</span> <span class="n">structs</span><span class="o">.</span><span class="n">dwarf_version</span><span class="p">)</span>
+        <span class="n">parser</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_expr_parsers</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">key</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">parser</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">parser</span> <span class="o">=</span> <span class="n">DWARFExprParser</span><span class="p">(</span><span class="n">structs</span><span class="p">)</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_expr_parsers</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="o">=</span> <span class="n">parser</span>
+        <span class="k">return</span> <span class="n">parser</span></div>
+
+
 <div class="viewcode-block" id="GenericParser._extract_address_from_expression">
 <a class="viewcode-back" href="../../../autoapi/pyx2cscope/parser/generic_parser/index.html#pyx2cscope.parser.generic_parser.GenericParser._extract_address_from_expression">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">_extract_address_from_expression</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">expr_value</span><span class="p">,</span> <span class="n">structs</span><span class="p">):</span>
@@ -316,7 +348,7 @@
 <span class="sd">            int or None: The extracted address, or None if it couldn't be determined.</span>
 <span class="sd">        """</span>
         <span class="k">try</span><span class="p">:</span>
-            <span class="n">expression</span> <span class="o">=</span> <span class="n">DWARFExprParser</span><span class="p">(</span><span class="n">structs</span><span class="p">)</span><span class="o">.</span><span class="n">parse_expr</span><span class="p">(</span><span class="n">expr_value</span><span class="p">)</span>
+            <span class="n">expression</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_expr_parser</span><span class="p">(</span><span class="n">structs</span><span class="p">)</span><span class="o">.</span><span class="n">parse_expr</span><span class="p">(</span><span class="n">expr_value</span><span class="p">)</span>
             <span class="k">for</span> <span class="n">op</span> <span class="ow">in</span> <span class="n">expression</span><span class="p">:</span>
                 <span class="k">if</span> <span class="n">op</span><span class="o">.</span><span class="n">op_name</span> <span class="ow">in</span> <span class="p">{</span><span class="s2">"DW_OP_plus_uconst"</span><span class="p">,</span> <span class="s2">"DW_OP_plus_const"</span><span class="p">,</span> <span class="s2">"DW_OP_addr"</span><span class="p">}:</span>
                     <span class="k">return</span> <span class="n">op</span><span class="o">.</span><span class="n">args</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
@@ -454,7 +486,11 @@
         <span class="n">base_type_die</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_base_type_die</span><span class="p">(</span><span class="n">end_die</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_process_end_die</span><span class="p">(</span><span class="n">members</span><span class="p">,</span> <span class="n">base_type_die</span><span class="p">,</span> <span class="n">member_name</span><span class="p">,</span> <span class="n">offset</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">members</span><span class="p">:</span>
-            <span class="n">idx_size</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span><span class="n">item</span><span class="p">[</span><span class="s2">"byte_size"</span><span class="p">]</span> <span class="k">for</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">members</span><span class="o">.</span><span class="n">values</span><span class="p">())</span>
+            <span class="c1"># Size of one array element, taken from DWARF. Summing the member sizes is wrong for</span>
+            <span class="c1"># unions (overlapping members), padded structs and nested arrays.</span>
+            <span class="n">idx_size</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_type_byte_size</span><span class="p">(</span><span class="n">base_type_die</span><span class="p">)</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">idx_size</span><span class="p">:</span>
+                <span class="n">idx_size</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span><span class="n">item</span><span class="p">[</span><span class="s2">"byte_size"</span><span class="p">]</span> <span class="ow">or</span> <span class="mi">0</span> <span class="k">for</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">members</span><span class="o">.</span><span class="n">values</span><span class="p">())</span>
             <span class="c1"># Generate array variable</span>
             <span class="n">array_members</span><span class="p">[</span><span class="n">member_name</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span>
                 <span class="s2">"type"</span><span class="p">:</span> <span class="n">members</span><span class="p">[</span><span class="nb">next</span><span class="p">(</span><span class="nb">iter</span><span class="p">(</span><span class="n">members</span><span class="p">))][</span><span class="s2">"type"</span><span class="p">]</span> <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">members</span><span class="p">)</span> <span class="o">==</span> <span class="mi">1</span> <span class="k">else</span> <span class="s2">"array"</span><span class="p">,</span>
@@ -467,11 +503,13 @@
             <span class="p">}</span>
 
             <span class="c1"># Generate array members, e.g.: array[0], array[1], ..., array[i]</span>
+            <span class="c1"># The index belongs right after the array name: for an array of structs or unions</span>
+            <span class="c1"># the members follow the index, e.g. array[0].member, not array.member[0].</span>
             <span class="n">ranges</span> <span class="o">=</span> <span class="p">[</span><span class="nb">range</span><span class="p">(</span><span class="n">d</span><span class="p">)</span> <span class="k">for</span> <span class="n">d</span> <span class="ow">in</span> <span class="n">array_dimensions</span><span class="p">]</span>
             <span class="k">for</span> <span class="n">idx</span><span class="p">,</span> <span class="n">idx_tuple</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">product</span><span class="p">(</span><span class="o">*</span><span class="n">ranges</span><span class="p">)):</span>
                 <span class="n">idx_str</span> <span class="o">=</span> <span class="s1">''</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="sa">f</span><span class="s1">'[</span><span class="si">{</span><span class="n">i</span><span class="si">}</span><span class="s1">]'</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">idx_tuple</span><span class="p">)</span>
                 <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">values</span> <span class="ow">in</span> <span class="n">members</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-                    <span class="n">element_name</span> <span class="o">=</span> <span class="n">name</span> <span class="o">+</span> <span class="n">idx_str</span>
+                    <span class="n">element_name</span> <span class="o">=</span> <span class="n">member_name</span> <span class="o">+</span> <span class="n">idx_str</span> <span class="o">+</span> <span class="n">name</span><span class="p">[</span><span class="nb">len</span><span class="p">(</span><span class="n">member_name</span><span class="p">):]</span>
                     <span class="n">array_members</span><span class="p">[</span><span class="n">element_name</span><span class="p">]</span> <span class="o">=</span> <span class="n">values</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
                     <span class="n">array_members</span><span class="p">[</span><span class="n">element_name</span><span class="p">][</span><span class="s2">"address_offset"</span><span class="p">]</span> <span class="o">+=</span> <span class="n">idx</span> <span class="o">*</span> <span class="n">idx_size</span>
 
@@ -582,6 +620,30 @@
                     <span class="n">member</span><span class="p">[</span><span class="n">member_name</span><span class="p">][</span><span class="s2">"bit_offset"</span><span class="p">]</span> <span class="o">=</span> <span class="n">bit_offset</span>
                 <span class="n">members</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">member</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">members</span></div>
+
+
+<div class="viewcode-block" id="GenericParser._get_type_byte_size">
+<a class="viewcode-back" href="../../../autoapi/pyx2cscope/parser/generic_parser/index.html#pyx2cscope.parser.generic_parser.GenericParser._get_type_byte_size">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_get_type_byte_size</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">type_die</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""Return the byte size of a DWARF type, following typedefs and qualifiers.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            type_die: The DIE of the type (base, typedef, struct, union, array, ...).</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            int or None: The size of the type in bytes, or None if it cannot be determined.</span>
+<span class="sd">        """</span>
+        <span class="k">while</span> <span class="n">type_die</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">byte_size_attr</span> <span class="o">=</span> <span class="n">type_die</span><span class="o">.</span><span class="n">attributes</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"DW_AT_byte_size"</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">byte_size_attr</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="k">return</span> <span class="n">byte_size_attr</span><span class="o">.</span><span class="n">value</span>
+            <span class="k">if</span> <span class="n">type_die</span><span class="o">.</span><span class="n">tag</span> <span class="o">==</span> <span class="s2">"DW_TAG_array_type"</span><span class="p">:</span>
+                <span class="n">element_size</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_type_byte_size</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_get_base_type_die</span><span class="p">(</span><span class="n">type_die</span><span class="p">))</span>
+                <span class="k">if</span> <span class="n">element_size</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                    <span class="k">return</span> <span class="kc">None</span>
+                <span class="k">return</span> <span class="n">element_size</span> <span class="o">*</span> <span class="n">math</span><span class="o">.</span><span class="n">prod</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_get_array_dimensions</span><span class="p">(</span><span class="n">type_die</span><span class="p">))</span>
+            <span class="n">type_die</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_base_type_die</span><span class="p">(</span><span class="n">type_die</span><span class="p">)</span>
+        <span class="k">return</span> <span class="kc">None</span></div>
 
 
     <span class="nd">@staticmethod</span>
@@ -700,7 +762,6 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">register_map</span><span class="o">.</span><span class="n">clear</span><span class="p">()</span>
         <span class="k">for</span> <span class="n">cu</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">dwarf_info</span><span class="o">.</span><span class="n">iter_CUs</span><span class="p">():</span>
             <span class="k">for</span> <span class="n">die</span> <span class="ow">in</span> <span class="nb">filter</span><span class="p">(</span><span class="k">lambda</span> <span class="n">d</span><span class="p">:</span> <span class="n">d</span><span class="o">.</span><span class="n">tag</span> <span class="o">==</span> <span class="s2">"DW_TAG_variable"</span><span class="p">,</span> <span class="n">cu</span><span class="o">.</span><span class="n">iter_DIEs</span><span class="p">()):</span>
-                <span class="bp">self</span><span class="o">.</span><span class="n">expression_parser</span> <span class="o">=</span> <span class="n">DWARFExprParser</span><span class="p">(</span><span class="n">die</span><span class="o">.</span><span class="n">cu</span><span class="o">.</span><span class="n">structs</span><span class="p">)</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">_process_die</span><span class="p">(</span><span class="n">die</span><span class="p">)</span>
 
         <span class="bp">self</span><span class="o">.</span><span class="n">_map_symbol_only_registers</span><span class="p">()</span>

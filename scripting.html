@@ -4,7 +4,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>API Interface &mdash; pyX2Cscope 0.7.3 documentation</title>
+  <title>API Interface &mdash; pyX2Cscope 0.7.4 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=19f00094" />
       <link rel="stylesheet" type="text/css" href="_static/graphviz.css?v=eafc0fe6" />
@@ -17,7 +17,7 @@
   
         <script src="_static/jquery.js?v=5d32c60e"></script>
         <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-        <script src="_static/documentation_options.js?v=c98573da"></script>
+        <script src="_static/documentation_options.js?v=020ce317"></script>
         <script src="_static/doctools.js?v=888ff710"></script>
         <script src="_static/sphinx_highlight.js?v=dc90522c"></script>
     <script src="_static/js/theme.js"></script>
@@ -39,7 +39,7 @@
             pyX2Cscope
           </a>
               <div class="version">
-                0.7.3
+                0.7.4
               </div>
 <div role="search">
   <form id="rtd-search-form" class="wy-form" action="search.html" method="get">
@@ -402,6 +402,13 @@ is a string containing the variable name.</p>
 objects as required. To get variables that are underneath a struct, use the “dot” convention:
 “struct_name.variable”. It is only possible to link to <strong>final</strong> variables, i.e., it is not possible to
 link to a structure directly, only to its members.</p>
+<p>Array elements use the C syntax, with the index right after the array it belongs to. For an array of
+structs or unions, the members follow the index, and nested arrays get their own index:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">x2c_scope</span><span class="o">.</span><span class="n">get_variable</span><span class="p">(</span><span class="s2">"my_array2D[1][0]"</span><span class="p">)</span>
+<span class="n">x2c_scope</span><span class="o">.</span><span class="n">get_variable</span><span class="p">(</span><span class="s2">"motor.dalphabetaOut[1].alpha"</span><span class="p">)</span>           <span class="c1"># array of structs</span>
+<span class="n">x2c_scope</span><span class="o">.</span><span class="n">get_variable</span><span class="p">(</span><span class="s2">"motor.channels[2].samples[5]"</span><span class="p">)</span>           <span class="c1"># array inside an array element</span>
+</pre></div>
+</div>
 <section id="reading-values">
 <h3>Reading values<a class="headerlink" href="#reading-values" title="Link to this heading"></a></h3>
 <p>4. Once you have gone through these steps, you can use the method <strong>get_value()</strong> to retrieve the actual
@@ -418,6 +425,10 @@ value of the variable:</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">variable</span><span class="o">.</span><span class="n">set_value</span><span class="p">(</span><span class="n">value</span><span class="p">)</span>
 </pre></div>
 </div>
+<p><code class="docutils literal notranslate"><span class="pre">set_value()</span></code> raises <code class="docutils literal notranslate"><span class="pre">ValueError</span></code> when the value is outside the range of the variable. For a
+bitfield the range is given by its width, e.g. <code class="docutils literal notranslate"><span class="pre">0</span></code> to <code class="docutils literal notranslate"><span class="pre">7</span></code> for an unsigned 3-bit field and <code class="docutils literal notranslate"><span class="pre">-4</span></code> to <code class="docutils literal notranslate"><span class="pre">3</span></code>
+for a signed one. Writing a bitfield reads the containing word, changes only the bits of the field and writes
+the word back, so neighbouring fields keep their values.</p>
 </section>
 </section>
 <section id="special-function-registers-sfr">

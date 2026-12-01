@@ -406,4 +406,24 @@ Attributes
       Returns the device information as a dictionary.
 
 
+   .. py:method:: reset_device() -> mchplnet.errors.ServiceResult
+
+      Ask the device to reset.
+
+      Whether a reset is possible is decided by the firmware: it may not support it, or not allow it
+      at the moment. On success the device resets and the connection is lost; call :meth:`disconnect`
+      and create a new connection once it is running again.
+
+      Returns:
+          ServiceResult: A ``(code, text)`` tuple. ``code`` is 0 (``result.success`` is True) if the device
+          resets; otherwise ``text`` describes why it did not.
+
+      Example:
+          >>> code, text = x2c_scope.reset_device()
+          >>> if code == 0:
+          ...     x2c_scope.disconnect()
+          ... else:
+          ...     print(f"Reset not possible: {text}")
+
+
 

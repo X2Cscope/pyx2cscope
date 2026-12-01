@@ -7,7 +7,7 @@
 
    This module contains the pyx2cscope package.
 
-   Version: 0.7.3
+   Version: 0.7.4
 
 
 
@@ -18,6 +18,7 @@ Subpackages
    :maxdepth: 3
 
    parser/index.rst
+   utils/index.rst
    variable/index.rst
 
 
@@ -28,8 +29,6 @@ Submodules
    :maxdepth: 1
 
    __main__/index.rst
-   utils/index.rst
-   vscode/index.rst
    x2cscope/index.rst
 
 
@@ -55,7 +54,7 @@ Attributes
 
 
 .. py:data:: __version__
-   :value: '0.7.3'
+   :value: '0.7.4'
 
    
 

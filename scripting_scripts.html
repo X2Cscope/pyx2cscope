@@ -4,7 +4,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Running Scripts in the GUI &mdash; pyX2Cscope 0.7.3 documentation</title>
+  <title>Running Scripts in the GUI &mdash; pyX2Cscope 0.7.4 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=19f00094" />
       <link rel="stylesheet" type="text/css" href="_static/graphviz.css?v=eafc0fe6" />
@@ -17,7 +17,7 @@
   
         <script src="_static/jquery.js?v=5d32c60e"></script>
         <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-        <script src="_static/documentation_options.js?v=c98573da"></script>
+        <script src="_static/documentation_options.js?v=020ce317"></script>
         <script src="_static/doctools.js?v=888ff710"></script>
         <script src="_static/sphinx_highlight.js?v=dc90522c"></script>
     <script src="_static/js/theme.js"></script>
@@ -39,7 +39,7 @@
             pyX2Cscope
           </a>
               <div class="version">
-                0.7.3
+                0.7.4
               </div>
 <div role="search">
   <form id="rtd-search-form" class="wy-form" action="search.html" method="get">
@@ -317,10 +317,12 @@ the simplest solution is to <strong>install pyX2Cscope directly with pip</strong
 own Python environment and run it from there.  This way pip manages all
 dependencies normally and every package you install is immediately available
 to scripts.</p>
-<div class="highlight-console notranslate"><div class="highlight"><pre><span></span><span class="go">pip install pyx2cscope</span>
+<div class="highlight-console notranslate"><div class="highlight"><pre><span></span><span class="go">pip install "pyx2cscope[gui]"</span>
 <span class="go">python -m pyx2cscope -e firmware.elf</span>
 </pre></div>
 </div>
+<p><code class="docutils literal notranslate"><span class="pre">[gui]</span></code> installs both GUIs, as in the executable; add <code class="docutils literal notranslate"><span class="pre">[examples]</span></code> for numpy, matplotlib and pandas. Use
+<code class="docutils literal notranslate"><span class="pre">pyx2cscope[qt]</span></code> or <code class="docutils literal notranslate"><span class="pre">pyx2cscope[web]</span></code> for only one of the GUIs (see <a class="reference internal" href="install.html"><span class="doc">Installation</span></a>).</p>
 <p>Or, to get a specific interface:</p>
 <div class="highlight-console notranslate"><div class="highlight"><pre><span></span><span class="go">python -m pyx2cscope -e firmware.elf          # Qt GUI (default)</span>
 <span class="go">python -m pyx2cscope -e firmware.elf -w        # Web GUI</span>

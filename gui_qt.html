@@ -4,7 +4,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GUI Qt &mdash; pyX2Cscope 0.7.3 documentation</title>
+  <title>GUI Qt &mdash; pyX2Cscope 0.7.4 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=19f00094" />
       <link rel="stylesheet" type="text/css" href="_static/graphviz.css?v=eafc0fe6" />
@@ -17,7 +17,7 @@
   
         <script src="_static/jquery.js?v=5d32c60e"></script>
         <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-        <script src="_static/documentation_options.js?v=c98573da"></script>
+        <script src="_static/documentation_options.js?v=020ce317"></script>
         <script src="_static/doctools.js?v=888ff710"></script>
         <script src="_static/sphinx_highlight.js?v=dc90522c"></script>
     <script src="_static/js/theme.js"></script>
@@ -39,7 +39,7 @@
             pyX2Cscope
           </a>
               <div class="version">
-                0.7.3
+                0.7.4
               </div>
 <div role="search">
   <form id="rtd-search-form" class="wy-form" action="search.html" method="get">
@@ -321,6 +321,9 @@ ordinary firmware variables.</p>
 <li><p>When the checkbox is <strong>checked</strong> the list switches to SFRs parsed from the ELF file.</p></li>
 </ul>
 <p>The checkbox is disabled (greyed out) if the connected ELF file contains no SFR entries.</p>
+<p>The list shows at most 1000 matches. Every array element and struct member is listed separately,
+so an ELF can contain tens of thousands of names; when there are more matches, the last line
+shows how many are hidden. Type more of the name (e.g. <code class="docutils literal notranslate"><span class="pre">motor.dalphabetaOut[1].</span></code>) to narrow the list.</p>
 <p>Once an SFR is selected and confirmed, it is retrieved with <code class="docutils literal notranslate"><span class="pre">sfr=True</span></code> internally so it is
 mapped to its fixed hardware address. From that point it behaves exactly like any other
 variable — values can be read, polled live (WatchView), or captured as a scope channel

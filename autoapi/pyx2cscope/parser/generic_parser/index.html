@@ -4,7 +4,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>pyx2cscope.parser.generic_parser &mdash; pyX2Cscope 0.7.3 documentation</title>
+  <title>pyx2cscope.parser.generic_parser &mdash; pyX2Cscope 0.7.4 documentation</title>
       <link rel="stylesheet" type="text/css" href="../../../../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../../../../_static/css/theme.css?v=19f00094" />
       <link rel="stylesheet" type="text/css" href="../../../../_static/graphviz.css?v=eafc0fe6" />
@@ -17,13 +17,13 @@
   
         <script src="../../../../_static/jquery.js?v=5d32c60e"></script>
         <script src="../../../../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-        <script src="../../../../_static/documentation_options.js?v=c98573da"></script>
+        <script src="../../../../_static/documentation_options.js?v=020ce317"></script>
         <script src="../../../../_static/doctools.js?v=888ff710"></script>
         <script src="../../../../_static/sphinx_highlight.js?v=dc90522c"></script>
     <script src="../../../../_static/js/theme.js"></script>
     <link rel="index" title="Index" href="../../../../genindex.html" />
     <link rel="search" title="Search" href="../../../../search.html" />
-    <link rel="next" title="pyx2cscope.variable" href="../../variable/index.html" />
+    <link rel="next" title="pyx2cscope.utils" href="../../utils/index.html" />
     <link rel="prev" title="pyx2cscope.parser.elf_parser" href="../elf_parser/index.html" /> 
 </head>
 
@@ -39,7 +39,7 @@
             pyX2Cscope
           </a>
               <div class="version">
-                0.7.3
+                0.7.4
               </div>
 <div role="search">
   <form id="rtd-search-form" class="wy-form" action="../../../../search.html" method="get">
@@ -61,6 +61,7 @@
 <li class="toctree-l2 current"><a class="reference internal" href="../../index.html"><code class="xref py py-mod docutils literal notranslate"><span class="pre">pyx2cscope</span></code></a><ul class="current">
 <li class="toctree-l3 current"><a class="reference internal" href="../../index.html#subpackages">Subpackages</a><ul class="current">
 <li class="toctree-l4 current"><a class="reference internal" href="../index.html"><code class="xref py py-mod docutils literal notranslate"><span class="pre">pyx2cscope.parser</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="../../utils/index.html"><code class="xref py py-mod docutils literal notranslate"><span class="pre">pyx2cscope.utils</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="../../variable/index.html"><code class="xref py py-mod docutils literal notranslate"><span class="pre">pyx2cscope.variable</span></code></a></li>
 </ul>
 </li>
@@ -193,8 +194,14 @@ stored in register_map, including any bitfield sub-entries.</p>
 
 <dl class="py method">
 <dt class="sig sig-object py" id="pyx2cscope.parser.generic_parser.GenericParser._add_sfr_aliases">
-<span class="sig-name descname"><span class="pre">_add_sfr_aliases</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">register_name</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">target_map</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#dict" title="(in Python v3.15)"><span class="pre">dict</span></a><span class="p"><span class="pre">[</span></span><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a><span class="p"><span class="pre">,</span></span><span class="w"> </span><a class="reference internal" href="../../variable/variable/index.html#pyx2cscope.variable.variable.VariableInfo" title="pyx2cscope.variable.variable.VariableInfo"><span class="pre">pyx2cscope.variable.variable.VariableInfo</span></a><span class="p"><span class="pre">]</span></span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/pyx2cscope/parser/generic_parser.html#GenericParser._add_sfr_aliases"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#pyx2cscope.parser.generic_parser.GenericParser._add_sfr_aliases" title="Link to this definition"></a></dt>
+<span class="sig-name descname"><span class="pre">_add_sfr_aliases</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">register_name</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">target_map</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#dict" title="(in Python v3.15)"><span class="pre">dict</span></a><span class="p"><span class="pre">[</span></span><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a><span class="p"><span class="pre">,</span></span><span class="w"> </span><a class="reference internal" href="../../variable/variable/index.html#pyx2cscope.variable.variable.VariableInfo" title="pyx2cscope.variable.variable.VariableInfo"><span class="pre">pyx2cscope.variable.variable.VariableInfo</span></a><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="n"><span class="pre">member_names</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/pyx2cscope/parser/generic_parser.html#GenericParser._add_sfr_aliases"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#pyx2cscope.parser.generic_parser.GenericParser._add_sfr_aliases" title="Link to this definition"></a></dt>
 <dd><p>Add convenience aliases for parsed SFR bitfield members.</p>
+<dl class="simple">
+<dt>Args:</dt><dd><p>register_name: Name of the register, e.g. “LATEbits”.
+target_map: The register map that holds the members and receives the aliases.
+member_names: Names of this register’s members. Only these are scanned, not the whole map.</p>
+</dd>
+</dl>
 </dd></dl>
 
 <dl class="py method">
@@ -207,6 +214,21 @@ stored in register_map, including any bitfield sub-entries.</p>
 <dt class="sig sig-object py" id="pyx2cscope.parser.generic_parser.GenericParser._get_end_die">
 <span class="sig-name descname"><span class="pre">_get_end_die</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">current_die</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/pyx2cscope/parser/generic_parser.html#GenericParser._get_end_die"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#pyx2cscope.parser.generic_parser.GenericParser._get_end_die" title="Link to this definition"></a></dt>
 <dd><p>Find the end DIE of a type iteratively.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="pyx2cscope.parser.generic_parser.GenericParser._get_expr_parser">
+<span class="sig-name descname"><span class="pre">_get_expr_parser</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">structs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/pyx2cscope/parser/generic_parser.html#GenericParser._get_expr_parser"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#pyx2cscope.parser.generic_parser.GenericParser._get_expr_parser" title="Link to this definition"></a></dt>
+<dd><p>Return a DWARF expression parser for the given DWARF structs, creating it only once.</p>
+<p>Creating a DWARFExprParser builds a dispatch table for all DWARF operations, which is
+expensive. The table only depends on the DWARF format, so the parser is reused for every
+expression of the same format; parse_expr() itself is stateless.</p>
+<dl class="simple">
+<dt>Args:</dt><dd><p>structs: The DWARF structs of the compilation unit.</p>
+</dd>
+<dt>Returns:</dt><dd><p>DWARFExprParser: The parser for this DWARF format.</p>
+</dd>
+</dl>
 </dd></dl>
 
 <dl class="py method">
@@ -303,6 +325,18 @@ After calling this method, members is populated with details of the variable and
 </dd></dl>
 
 <dl class="py method">
+<dt class="sig sig-object py" id="pyx2cscope.parser.generic_parser.GenericParser._get_type_byte_size">
+<span class="sig-name descname"><span class="pre">_get_type_byte_size</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">type_die</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/pyx2cscope/parser/generic_parser.html#GenericParser._get_type_byte_size"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#pyx2cscope.parser.generic_parser.GenericParser._get_type_byte_size" title="Link to this definition"></a></dt>
+<dd><p>Return the byte size of a DWARF type, following typedefs and qualifiers.</p>
+<dl class="simple">
+<dt>Args:</dt><dd><p>type_die: The DIE of the type (base, typedef, struct, union, array, …).</p>
+</dd>
+<dt>Returns:</dt><dd><p>int or None: The size of the type in bytes, or None if it cannot be determined.</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
 <dt class="sig sig-object py" id="pyx2cscope.parser.generic_parser.GenericParser._get_array_dimensions">
 <em class="property"><span class="pre">static</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">_get_array_dimensions</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">type_die</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../../../_modules/pyx2cscope/parser/generic_parser.html#GenericParser._get_array_dimensions"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#pyx2cscope.parser.generic_parser.GenericParser._get_array_dimensions" title="Link to this definition"></a></dt>
 <dd><p>Gets the length of an array type.</p>
@@ -370,7 +404,7 @@ determines which map each entry is written to inside <code class="docutils liter
           </div>
           <footer><div class="rst-footer-buttons" role="navigation" aria-label="Footer">
         <a href="../elf_parser/index.html" class="btn btn-neutral float-left" title="pyx2cscope.parser.elf_parser" accesskey="p" rel="prev"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a>
-        <a href="../../variable/index.html" class="btn btn-neutral float-right" title="pyx2cscope.variable" accesskey="n" rel="next">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
+        <a href="../../utils/index.html" class="btn btn-neutral float-right" title="pyx2cscope.utils" accesskey="n" rel="next">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
     </div>
 
   <hr/>
