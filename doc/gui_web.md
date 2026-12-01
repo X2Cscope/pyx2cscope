@@ -431,6 +431,9 @@ Each view has an **SFR** toggle (Bootstrap form-switch) beside the Select2 searc
 - When the toggle is **off** (default) the dropdown searches firmware variables.
 - When the toggle is **on** the dropdown searches Special Function Registers instead.
 
+The search starts after 3 letters and returns at most 1000 matches. If there are more, the last
+entry of the dropdown shows how many are hidden; type more of the name to narrow the list.
+
 Switching the toggle clears the current selection and reinitialises the dropdown so the next
 search already queries the correct namespace. When an SFR is selected and added to the watch
 or scope table it is retrieved with `sfr=True` on the backend, mapping it to its fixed

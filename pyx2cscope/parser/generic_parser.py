@@ -36,6 +36,9 @@ class GenericParser(ElfParser):
 
     def __init__(self, elf_path):
         """Initialize the GenericParser with the given ELF file path."""
+        # One DWARF expression parser per DWARF format. It must exist before super().__init__(),
+        # which parses the file.
+        self._expr_parsers = {}
         super().__init__(elf_path)
 
         # These variables are used as local holders during the file parsing
@@ -121,7 +124,7 @@ class GenericParser(ElfParser):
             )
 
         if self.is_sfr:
-            self._add_sfr_aliases(self.var_name, target_map)
+            self._add_sfr_aliases(self.var_name, target_map, members.keys())
 
     @staticmethod
     def _get_sfr_alias_names(register_name: str, member_name: str) -> list[str]:
@@ -135,12 +138,18 @@ class GenericParser(ElfParser):
 
         return aliases
 
-    def _add_sfr_aliases(self, register_name: str, target_map: dict[str, VariableInfo]):
-        """Add convenience aliases for parsed SFR bitfield members."""
-        register_entries = list(target_map.items())
-        for member_name, variable_info in register_entries:
+    def _add_sfr_aliases(self, register_name: str, target_map: dict[str, VariableInfo], member_names):
+        """Add convenience aliases for parsed SFR bitfield members.
+
+        Args:
+            register_name: Name of the register, e.g. "LATEbits".
+            target_map: The register map that holds the members and receives the aliases.
+            member_names: Names of this register's members. Only these are scanned, not the whole map.
+        """
+        for member_name in member_names:
             if not member_name.startswith(register_name + "."):
                 continue
+            variable_info = target_map[member_name]
             for alias_name in self._get_sfr_alias_names(register_name, member_name):
                 if alias_name not in target_map:
                     target_map[alias_name] = VariableInfo(
@@ -183,6 +192,26 @@ class GenericParser(ElfParser):
             end_die = self.dwarf_info.get_DIE_from_refaddr(ref_addr)
         return end_die, ref_addr
 
+    def _get_expr_parser(self, structs):
+        """Return a DWARF expression parser for the given DWARF structs, creating it only once.
+
+        Creating a DWARFExprParser builds a dispatch table for all DWARF operations, which is
+        expensive. The table only depends on the DWARF format, so the parser is reused for every
+        expression of the same format; parse_expr() itself is stateless.
+
+        Args:
+            structs: The DWARF structs of the compilation unit.
+
+        Returns:
+            DWARFExprParser: The parser for this DWARF format.
+        """
+        key = (structs.little_endian, structs.dwarf_format, structs.address_size, structs.dwarf_version)
+        parser = self._expr_parsers.get(key)
+        if parser is None:
+            parser = DWARFExprParser(structs)
+            self._expr_parsers[key] = parser
+        return parser
+
     def _extract_address_from_expression(self, expr_value, structs):
         """Extracts an address from DWARF expression.
 
@@ -194,7 +223,7 @@ class GenericParser(ElfParser):
             int or None: The extracted address, or None if it couldn't be determined.
         """
         try:
-            expression = DWARFExprParser(structs).parse_expr(expr_value)
+            expression = self._get_expr_parser(structs).parse_expr(expr_value)
             for op in expression:
                 if op.op_name in {"DW_OP_plus_uconst", "DW_OP_plus_const", "DW_OP_addr"}:
                     return op.args[0]
@@ -311,7 +340,11 @@ class GenericParser(ElfParser):
         base_type_die = self._get_base_type_die(end_die)
         self._process_end_die(members, base_type_die, member_name, offset)
         if members:
-            idx_size = sum(item["byte_size"] for item in members.values())
+            # Size of one array element, taken from DWARF. Summing the member sizes is wrong for
+            # unions (overlapping members), padded structs and nested arrays.
+            idx_size = self._get_type_byte_size(base_type_die)
+            if not idx_size:
+                idx_size = sum(item["byte_size"] or 0 for item in members.values())
             # Generate array variable
             array_members[member_name] = {
                 "type": members[next(iter(members))]["type"] if len(members) == 1 else "array",
@@ -324,11 +357,13 @@ class GenericParser(ElfParser):
             }
 
             # Generate array members, e.g.: array[0], array[1], ..., array[i]
+            # The index belongs right after the array name: for an array of structs or unions
+            # the members follow the index, e.g. array[0].member, not array.member[0].
             ranges = [range(d) for d in array_dimensions]
             for idx, idx_tuple in enumerate(product(*ranges)):
                 idx_str = ''.join(f'[{i}]' for i in idx_tuple)
                 for name, values in members.items():
-                    element_name = name + idx_str
+                    element_name = member_name + idx_str + name[len(member_name):]
                     array_members[element_name] = values.copy()
                     array_members[element_name]["address_offset"] += idx * idx_size
 
@@ -428,6 +463,27 @@ class GenericParser(ElfParser):
                 members.update(member)
         return members
 
+    def _get_type_byte_size(self, type_die):
+        """Return the byte size of a DWARF type, following typedefs and qualifiers.
+
+        Args:
+            type_die: The DIE of the type (base, typedef, struct, union, array, ...).
+
+        Returns:
+            int or None: The size of the type in bytes, or None if it cannot be determined.
+        """
+        while type_die is not None:
+            byte_size_attr = type_die.attributes.get("DW_AT_byte_size")
+            if byte_size_attr is not None:
+                return byte_size_attr.value
+            if type_die.tag == "DW_TAG_array_type":
+                element_size = self._get_type_byte_size(self._get_base_type_die(type_die))
+                if element_size is None:
+                    return None
+                return element_size * math.prod(self._get_array_dimensions(type_die))
+            type_die = self._get_base_type_die(type_die)
+        return None
+
     @staticmethod
     def _get_array_dimensions(type_die):
         """Gets the length of an array type.
@@ -521,7 +577,6 @@ class GenericParser(ElfParser):
         self.register_map.clear()
         for cu in self.dwarf_info.iter_CUs():
             for die in filter(lambda d: d.tag == "DW_TAG_variable", cu.iter_DIEs()):
-                self.expression_parser = DWARFExprParser(die.cu.structs)
                 self._process_die(die)
 
         self._map_symbol_only_registers()

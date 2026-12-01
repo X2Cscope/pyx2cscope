@@ -6,11 +6,14 @@ embedded target (dsPIC, PIC32, SAM/ARM, dsPIC33A). Human-facing docs live in `RE
 
 ## Tech stack
 
-- Python `>=3.10,<3.15` (CI tests 3.10, 3.12, 3.13, 3.14 on Ubuntu).
+- Python `>=3.10,<3.16` (CI tests 3.10, 3.12, 3.13, 3.14, 3.15 on Ubuntu).
 - Packaging: setuptools via `pyproject.toml` only (no setup.py, poetry or uv). Use `pip`.
 - Core dependencies: `mchplnet` (LNet protocol and serial/CAN/TCP interfaces), `pyelftools` (DWARF/ELF
-  parsing), `pyserial`, `python-can`, `numpy`, `pyyaml`.
-- GUIs: PyQt5 + pyqtgraph (desktop) and Flask + Flask-SocketIO (web).
+  parsing), `pyserial`, `python-can`, `pyyaml`. `pip install pyx2cscope` installs only these.
+- GUIs are optional extras: `[qt]` PyQt5 + pyqtgraph + numpy (desktop), `[web]` Flask + Flask-SocketIO,
+  `[examples]` numpy + matplotlib + pandas (scripts in `examples/`, plotting), `[gui]` both GUIs (what
+  the executable ships). Core modules (`x2cscope`, `parser`, `variable`, `utils`) must never import a
+  GUI or `[examples]` package; `tests/test_optional_dependencies.py` checks this.
 - Docs: Sphinx with `sphinx-autoapi`, `myst-parser`, `sphinx_rtd_theme`.
 - Distribution: PyPI wheel, plus PyInstaller executables for Windows and Linux.
 
@@ -20,15 +23,18 @@ embedded target (dsPIC, PIC32, SAM/ARM, dsPIC33A). Human-facing docs live in `RE
 pyx2cscope/                 Package source
   __init__.py               __version__ and set_logger()
   __main__.py               CLI: build_parser() (argparse) and main(), launches the Qt or web GUI
-  x2cscope.py               Public API: X2CScope class, TriggerConfig
-  utils.py                  Reads/creates config.ini in the current working directory, get_project_name()
-  vscode.py                 Writes the "Run pyX2Cscope" task to .vscode/tasks.json (--vscode-task)
+  x2cscope.py               Public API: X2CScope class, TriggerConfig. High level only: LNet services,
+                            frames and error IDs belong to mchplnet
+  utils/                    Helpers for scripts and the CLI; __init__ re-exports the public functions
+                            (`from pyx2cscope.utils import get_com_port` keeps working)
+    config.py               Reads/creates config.ini in the current working directory
+    project.py              MPLAB X / VS Code project detection: get_project_name(), .vscode/*.mplab.json
+    vscode.py               Writes the "Run pyX2Cscope" task to .vscode/tasks.json (--vscode-task)
   parser/                   ELF parsing: ElfParser (ABC), DummyParser, GenericParser (pyelftools)
   variable/                 Variable types (Int8..Uint64, Float, Enum) and VariableFactory (ELF/YAML/PKL)
   gui/qt/                   Qt GUI: main_window, controllers/, models/, tabs/, workers/, dialogs/
   gui/web/                  Flask GUI: app.py, scope.py (web_scope singleton), ws_handlers.py, views/,
                             templates/, static/
-  gui/watchView/            Legacy matplotlib/PyQt5 GUI
   gui/resources/            Scripting tab help and template
   examples/                 Example scripts (all need real hardware)
 tests/                      pytest suite; tests/data/ holds reference ELF files
@@ -52,8 +58,22 @@ python -m venv .venv
 .venv\Scripts\activate            # Windows
 source .venv/bin/activate         # Linux/macOS
 pip install -e ".[dev,docs,build]"
-git submodule update --init       # only needed to browse mchplnet sources; runtime uses PyPI mchplnet
+git submodule update --init       # mchplnet at the commit recorded in this branch
+pip install --no-deps -e ./mchplnet
 ```
+
+The `mchplnet/` submodule records one mchplnet commit, not a branch. Merging `develop` into `main`
+copies that commit to `main`, so the pointer must be right before every release:
+
+- `develop` points to a released mchplnet (the tag `v<version>` on mchplnet `main`), the same version
+  as the `mchplnet==<version>` pin in `pyproject.toml`. Raise the pin and move the submodule together.
+- A feature branch that needs unreleased mchplnet code may point to a commit on mchplnet `develop`.
+  It can stay there on `develop` only until the next pyX2Cscope release.
+- Before a release (pull request into `main`), release mchplnet, then point the submodule to the new
+  tag and raise the pin in the same commit.
+
+CI tests pull requests into `develop` against the submodule commit and pull requests into `main`
+against the released mchplnet pinned in `pyproject.toml`.
 
 | Task | Command |
 |---|---|
@@ -151,12 +171,14 @@ over `logging`.
 
 - `x2cscope.list_variables()` and `x2cscope.list_sfr()` return the names found in the ELF file.
 - `x2cscope.get_variable("name")` returns a `Variable`, or `None` if the name is unknown. Struct
-  members and array elements use C syntax: `"motor.apiData.velocityReference"`, `"my_array2D[1][0]"`.
+  members and array elements use C syntax: `"motor.apiData.velocityReference"`, `"my_array2D[1][0]"`,
+  and for arrays of structs the index follows the array: `"motor.dalphabetaOut[1].alpha"`.
   Use `get_variable("NAME", sfr=True)` for peripheral registers (SFRs).
 - `var.get_value()` reads from the target. Arrays return a flat list. On a communication error it
   logs the error and returns `None`.
 - `var.set_value(value)` writes to the target and raises `ValueError` if the value is outside the
-  range of the variable's type. Array elements can also be written with `var[index] = value`.
+  range of the variable's type (for bitfields: the range of the field width; only the field's bits
+  are changed). Array elements can also be written with `var[index] = value`.
 
 ### Scope: channels, sampling, triggers and data
 

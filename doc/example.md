@@ -1,6 +1,30 @@
 # Examples
 
-Some examples are available under pyx2cscope.examples
+Some examples are available under pyx2cscope.examples. Install what they need with
+`pip install "pyx2cscope[examples]"` (numpy, matplotlib and pandas).
+
+## Minimal GUI
+
+`minimal_gui.py` is a starting point for your own user interface. It uses only the public pyX2Cscope
+API and Tkinter, which ships with Python, so it runs after a plain `pip install pyx2cscope` without
+Qt or any extra:
+
+- Pick a variable from the dropdown, which lists every variable of the ELF file, and press **Watch**.
+  Typing in the dropdown narrows it to the names that contain the text. The values in the list are
+  refreshed every 250 ms.
+- Select a row, type a value (decimal, `0x..` or a float) and press **Write**. Values outside the
+  variable's range, e.g. too large for a bitfield, are reported in a dialog and not written.
+- **Remove** takes the selected variable off the list.
+
+The ELF file and COM port come from `config.ini` (see `pyx2cscope.utils`); the status line shows which
+ELF file was loaded. If a variable is missing from the dropdown, check that `config.ini` points to the
+ELF of the firmware running on the board:
+
+```bash
+python minimal_gui.py
+```
+
+The full Qt GUI in `pyx2cscope/gui/qt` is the reference for a larger application.
 
 ## ExampleMCAF
 

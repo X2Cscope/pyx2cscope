@@ -16,22 +16,45 @@ Detailed documentation is hosted at GitHub.io:
 
 ## Install
 
-pyX2Cscope currently supports Python `3.10` to `3.14`.
+pyX2Cscope supports Python `3.10` to `3.15`.
 
 Create a virtual environment and install pyx2cscope using the following commands (Windows):
 ```
 python -m venv .venv
 .venv\Scripts\activate
-pip install pyx2cscope
+pip install "pyx2cscope[gui]"
 ```
+
+### Install options
+
+pyX2Cscope is split into the library and optional extras. Install only what you need:
+
+| You want to | Install | Adds |
+|---|---|---|
+| Write scripts, automated tests or your own GUI | `pip install pyx2cscope` | Library only: X2CScope class, ELF parser, serial/CAN/TCP interfaces |
+| Use the Qt desktop GUI | `pip install "pyx2cscope[qt]"` | PyQt5, pyqtgraph, numpy |
+| Use the web GUI (browser, Raspberry Pi) | `pip install "pyx2cscope[web]"` | Flask, Flask-SocketIO |
+| Use both GUIs | `pip install "pyx2cscope[gui]"` | `qt` + `web` |
+| Run the scripts in `pyx2cscope/examples` or plot in your scripts | `pip install "pyx2cscope[examples]"` | numpy, matplotlib, pandas |
+
+- Extras can be combined, e.g. `pip install "pyx2cscope[web,examples]"`.
+- Keep the quotes: shells such as zsh or PowerShell would otherwise interpret the brackets.
+- Starting a GUI whose extra is missing stops with the `pip install` command to run, e.g.
+  `pip install "pyx2cscope[qt]"`. `pyx2cscope --help`, `--version` and `--vscode-task` work with the
+  library alone.
+- The standalone executable (`pyX2Cscope.exe`) needs no install: it contains both GUIs, numpy and
+  matplotlib. Add other packages for scripts with `pyX2Cscope.exe --install <package>`.
+
+Building your own GUI? [`pyx2cscope/examples/minimal_gui.py`](pyx2cscope/examples/minimal_gui.py) is a
+small Tkinter starting point that runs with the library alone.
 
 ## Start GUI
 
-To execute Qt version, type:
+To execute the Qt version (needs `[qt]` or `[gui]`), type:
 ```
    pyx2cscope
 ```
-To execute the Browser based version type:
+To execute the Browser based version (needs `[web]` or `[gui]`), type:
 
 ```
    pyx2cscope -w

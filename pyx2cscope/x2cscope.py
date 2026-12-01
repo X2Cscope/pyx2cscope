@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from numbers import Number
 from typing import Dict, List, Optional
 
+from mchplnet.errors import ServiceResult
 from mchplnet.interfaces.abstract_interface import Interface
 from mchplnet.interfaces.factory import InterfaceFactory, InterfaceType
 from mchplnet.lnet import LNet
@@ -498,3 +499,23 @@ class X2CScope:
             "AppVer": device_info.app_version,
             "dsp_state": device_info.dsp_state,
         }
+
+    def reset_device(self) -> ServiceResult:
+        """Ask the device to reset.
+
+        Whether a reset is possible is decided by the firmware: it may not support it, or not allow it
+        at the moment. On success the device resets and the connection is lost; call :meth:`disconnect`
+        and create a new connection once it is running again.
+
+        Returns:
+            ServiceResult: A ``(code, text)`` tuple. ``code`` is 0 (``result.success`` is True) if the device
+            resets; otherwise ``text`` describes why it did not.
+
+        Example:
+            >>> code, text = x2c_scope.reset_device()
+            >>> if code == 0:
+            ...     x2c_scope.disconnect()
+            ... else:
+            ...     print(f"Reset not possible: {text}")
+        """
+        return self.lnet.reset_device()

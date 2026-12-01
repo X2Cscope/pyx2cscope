@@ -259,6 +259,15 @@ objects as required. To get variables that are underneath a struct, use the "dot
 "struct_name.variable". It is only possible to link to **final** variables, i.e., it is not possible to
 link to a structure directly, only to its members.
 
+Array elements use the C syntax, with the index right after the array it belongs to. For an array of
+structs or unions, the members follow the index, and nested arrays get their own index:
+
+.. code-block:: python
+
+    x2c_scope.get_variable("my_array2D[1][0]")
+    x2c_scope.get_variable("motor.dalphabetaOut[1].alpha")           # array of structs
+    x2c_scope.get_variable("motor.channels[2].samples[5]")           # array inside an array element
+
 Reading values
 ^^^^^^^^^^^^^^
 
@@ -277,6 +286,11 @@ Writing values
 .. code-block:: python
 
     variable.set_value(value)
+
+``set_value()`` raises ``ValueError`` when the value is outside the range of the variable. For a
+bitfield the range is given by its width, e.g. ``0`` to ``7`` for an unsigned 3-bit field and ``-4`` to ``3``
+for a signed one. Writing a bitfield reads the containing word, changes only the bits of the field and writes
+the word back, so neighbouring fields keep their values.
 
 Special Function Registers (SFR)
 ---------------------------------
