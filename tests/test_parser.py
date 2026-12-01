@@ -2,6 +2,8 @@
 
 import os
 
+from pyx2cscope.parser import generic_parser
+from pyx2cscope.parser.generic_parser import GenericParser
 from pyx2cscope.variable.variable_factory import FileType
 from pyx2cscope.x2cscope import X2CScope
 from tests import data
@@ -226,3 +228,52 @@ class TestParser:
         assert sfr_reloaded is not None, "reloaded SFR should be available"
         assert sfr_reloaded.info.name == sfr_name, "reloaded SFR name mismatch"
         assert len(x2c_reloaded.list_sfr()) == 1, "import loaded more than one SFR"
+
+
+def test_dwarf_expression_parser_is_reused(mocker):
+    """The DWARF expression parser is created once per DWARF format, not once per expression."""
+    max_parsers = 2
+    spy = mocker.spy(generic_parser, "DWARFExprParser")
+    parser = GenericParser(os.path.join(os.path.dirname(data.__file__), "MCAF_ZSMT_dsPIC33CK.elf"))
+    assert parser.get_var_info("motor.dalphabetaOut[1].beta") is not None
+    assert 0 < spy.call_count <= max_parsers
+
+
+class TestArrayOfStructs:
+    """Array element naming and addressing for arrays of structs (issue #150)."""
+
+    ALPHABETA_BASE = 19356      # motor.dalphabetaOut in MCAF_ZSMT_dsPIC33CK.elf
+    ALPHABETA_STRIDE = 4        # struct {int16 alpha; int16 beta;}
+    ALPHABETA_LENGTH = 3
+    INPORT_BASE = 47546         # inportParamIdTable in mc_foc_sl_fip_dspic33ck_mclv48v300w.elf
+    INPORT_STRIDE = 6           # struct {uint16 id; uint8 size;} padded to 6 bytes on dsPIC
+    BLOCK_TABLE_BASE = 47462    # blockFunctionTable, struct with pointer members
+    BLOCK_TABLE_STRIDE = 12
+
+    @classmethod
+    def setup_class(cls):
+        """Parse the ELF files once for all tests of this class."""
+        data_dir = os.path.dirname(data.__file__)
+        cls.mcaf = GenericParser(os.path.join(data_dir, "MCAF_ZSMT_dsPIC33CK.elf"))
+        cls.fip = GenericParser(os.path.join(data_dir, "mc_foc_sl_fip_dspic33ck_mclv48v300w.elf"))
+
+    def test_index_follows_array_name(self):
+        """The index is placed after the array, not after the struct member."""
+        names = self.mcaf.get_var_list()
+        assert "motor.dalphabetaOut[0].alpha" in names
+        assert "motor.dalphabetaOut[2].beta" in names
+        assert not any(name.startswith("motor.dalphabetaOut.alpha") for name in names)
+
+    def test_array_of_structs_addresses(self):
+        """Each element is one struct size further than the previous one."""
+        for i in range(self.ALPHABETA_LENGTH):
+            alpha = self.mcaf.get_var_info(f"motor.dalphabetaOut[{i}].alpha")
+            beta = self.mcaf.get_var_info(f"motor.dalphabetaOut[{i}].beta")
+            assert alpha.address == self.ALPHABETA_BASE + i * self.ALPHABETA_STRIDE
+            assert beta.address == alpha.address + alpha.byte_size
+
+    def test_element_stride_includes_padding(self):
+        """The element stride is the struct size from DWARF, including padding and pointers."""
+        assert self.fip.get_var_info("inportParamIdTable[1].id").address == self.INPORT_BASE + self.INPORT_STRIDE
+        block_id = self.fip.get_var_info("blockFunctionTable[1].iBlockID")
+        assert block_id.address == self.BLOCK_TABLE_BASE + self.BLOCK_TABLE_STRIDE

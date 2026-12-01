@@ -38,6 +38,10 @@ source .venv\bin\activate
 pip install -e ".[dev,docs,build]"
 ```
 
+The `dev` and `build` extras include `gui` (both GUIs), which the tests and the
+executable need. The core library (`x2cscope`, `parser`, `variable`, `utils`) must not import any of
+the optional packages; `tests/test_optional_dependencies.py` checks this.
+
 ## Publishing a release
 
 Package releases are handled by GitHub Actions as part of the maintainer release workflow.

@@ -34,6 +34,8 @@ from pyx2cscope.gui.qt.tabs.watch_view_tab import WatchViewTab
 from pyx2cscope.gui.qt.workers.data_poller import DataPoller
 from pyx2cscope.utils import get_project_name
 
+RESET_DIALOG_TITLE = "Reset Device"
+
 
 def _to_float(text, default: float) -> float:
     """Convert a text field to float, or return default if it is empty or not a number.
@@ -278,10 +280,12 @@ class MainWindow(QMainWindow):
         self._setup_tab.recent_session_remove_requested.connect(self._remove_recent_session)
         self._setup_tab.save_session_requested.connect(self._save_config)
         self._setup_tab.load_session_requested.connect(self._load_config)
+        self._setup_tab.reset_requested.connect(self._on_reset_requested)
 
         # Tab polling control signals -> DataPoller
         self._scope_view_tab.scope_sampling_changed.connect(self._on_scope_sampling_changed)
         self._watch_view_tab.live_polling_changed.connect(self._on_live_watch_changed)
+        self._watch_view_tab.live_indices_changed.connect(self._data_poller.set_active_live_indices)
         self._watch_view_tab.live_interval_changed.connect(self._data_poller.set_live_interval)
 
     def _refresh_ports(self):
@@ -501,6 +505,44 @@ class MainWindow(QMainWindow):
         """Clear device info labels."""
         self._setup_tab.clear_device_info()
 
+    def _on_reset_requested(self):
+        """Ask for confirmation, reset the device and show the result."""
+        answer = QMessageBox.question(
+            self,
+            RESET_DIALOG_TITLE,
+            "Reset the connected device?\n\nThe running application on the device stops immediately.",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        if answer != QMessageBox.Yes:
+            return
+
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            code, text = self._app_state.reset_device()
+        except Exception as e:
+            logging.error(f"Error resetting the device: {e}")
+            QMessageBox.critical(self, RESET_DIALOG_TITLE, f"Reset failed: {e}")
+            return
+        finally:
+            QApplication.restoreOverrideCursor()
+
+        if code == 0:
+            # The device resets and drops the connection: close it here, the user reconnects
+            self._connection_manager.disconnect()
+            QMessageBox.information(
+                self,
+                RESET_DIALOG_TITLE,
+                "Reset successful: the device is restarting.\n\n"
+                "The connection was closed. Connect again when the device is running.",
+            )
+        else:
+            QMessageBox.warning(
+                self,
+                RESET_DIALOG_TITLE,
+                f"Reset not executed: {text} (code 0x{code:02X}).",
+            )
+
     def _save_config(self):
         """Save the current session (file, connection, views and script) to a JSON file."""
         self._config_manager.save_config(self._build_config())
@@ -648,10 +690,45 @@ class MainWindow(QMainWindow):
         if config:
             self._apply_config(config)
 
+    def _session_differs_from_connection(self, config: dict) -> bool:
+        """Return True if the configuration uses another file or connection than the current one.
+
+        Only the settings present in the configuration are compared; a UART port "AUTO" matches any port.
+
+        Args:
+            config: The configuration, as written by :meth:`_build_config` or by the web GUI.
+        """
+        elf_file = config.get("elf_file", "")
+        if elf_file and not same_path(elf_file, self._setup_tab.elf_file_path):
+            return True
+        wanted = dict(config.get("connection") or {})
+        if not wanted and ("baud_rate" in config or "com_port" in config):
+            # Legacy config format (UART only)
+            wanted = {"interface": "UART", "baud_rate": config.get("baud_rate"), "port": config.get("com_port")}
+        if not wanted:
+            return False
+        try:
+            current = self._setup_tab.get_connection_params()
+        except ValueError:  # e.g. an empty CAN channel field
+            return True
+        if wanted.get("interface", "UART") != current.get("interface"):
+            return True
+        if "port" in wanted and "tcp_port" not in wanted and current.get("interface") == "TCP/IP":
+            wanted["tcp_port"] = wanted.pop("port")  # older config files use "port" for the TCP port
+        for key, value in wanted.items():
+            if key == "interface" or value in (None, "") or (key == "port" and value == "AUTO"):
+                continue
+            if key in current and str(current[key]) != str(value):
+                return True
+        return False
+
     def _apply_config(self, config: dict):  # noqa: PLR0912, PLR0915
         """Apply a session or configuration: file, connection, script, connect, then the views.
 
-        While connected, the file and connection are kept and only the views and script are loaded.
+        While connected, a session with another file or connection (e.g. UART instead of TCP/IP) closes the
+        current connection and opens the session's one. With the same file and connection, without file and
+        connection in the configuration, or if the session's file is missing and no other file is selected,
+        the connection is kept and only the views and script are loaded.
 
         Args:
             config: The configuration, as written by :meth:`_build_config` or by the web GUI.
@@ -659,16 +736,26 @@ class MainWindow(QMainWindow):
         warnings = []
         connected_before = self._app_state.is_connected()
 
+        # Resolve the session's file first: a working connection is only closed for a file that exists
+        elf_path = config.get("elf_file", "")
+        if elf_path and not self._config_manager.validate_elf_file(elf_path):
+            self._config_manager.show_file_not_found_warning(elf_path)
+            elf_path = self._config_manager.prompt_for_elf_file() or ""
+            if elf_path:
+                config = {**config, "elf_file": elf_path}
+            elif connected_before:
+                # No file for the session: keep the current file and connection
+                config = {k: v for k, v in config.items() if k not in ("elf_file", "connection", "baud_rate", "com_port")}
+
+        if connected_before and self._session_differs_from_connection(config):
+            # Store the current session like a disconnect does, then apply the session's file and connection
+            self._record_session()
+            self._connection_manager.disconnect()
+            connected_before = False
+
         # Load ELF file
-        elf_path = "" if connected_before else config.get("elf_file", "")
-        if elf_path:
-            if self._config_manager.validate_elf_file(elf_path):
-                self._setup_tab.elf_file_path = elf_path
-            else:
-                self._config_manager.show_file_not_found_warning(elf_path)
-                new_path = self._config_manager.prompt_for_elf_file()
-                if new_path:
-                    self._setup_tab.elf_file_path = new_path
+        if elf_path and not connected_before:
+            self._setup_tab.elf_file_path = elf_path
 
         # Load connection settings (new format with interface support)
         conn_params = config.get("connection", {})
@@ -678,7 +765,8 @@ class MainWindow(QMainWindow):
             # Includes the UART port; a port that is not available falls back to AUTO
             self._setup_tab.set_connection_params(conn_params)
         elif "baud_rate" in config or "com_port" in config:
-            # Legacy config format support
+            # Legacy config format support (UART only)
+            self._setup_tab.set_interface("UART")
             baud_rate = config.get("baud_rate", "115200")
             self._setup_tab.baud_combo.setCurrentText(baud_rate)
             com_port = config.get("com_port", "")

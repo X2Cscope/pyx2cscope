@@ -4,10 +4,10 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pyx2cscope"
-version = "0.7.3"
+version = "0.7.4"
 description = "python implementation of X2Cscope"
 readme = "README.md"
-requires-python = ">=3.10,<3.15"
+requires-python = ">=3.10,<3.16"
 license = "LicenseRef-Proprietary"
 authors = [
   {name = "Yash Agarwal"},
@@ -15,22 +15,37 @@ authors = [
   {name = "Christoph Baumgartner"},
   {name = "Mark Wendler"},
 ]
+# Core library only: pip install pyx2cscope. The GUIs and plotting are optional extras below.
 dependencies = [
   "pyserial>=3.5,<4.0",
   "python-can>=4.0.0,<5.0.0",
   "pyelftools>=0.31,<0.32",
   "pyyaml>=6.0.1,<7.0.0",
-  "numpy>=1.26.0,<3.0.0",
-  "matplotlib>=3.7.2,<4.0.0",
-  "PyQt5>=5.15.9,<6.0.0",
-  "pyqtgraph>=0.13.7,<0.14.0",
-  "mchplnet==0.5.1",
-  "flask>=3.0.3,<4.0.0",
-  "flask-socketio>=5.3.4,<6.0.0",
+  "mchplnet==0.6.1",
 ]
 
 [project.optional-dependencies]
+# Desktop GUI: pyx2cscope
+qt = [
+  "PyQt5>=5.15.9,<6.0.0",
+  "pyqtgraph>=0.13.7,<0.14.0",
+  "numpy>=1.26.0,<3.0.0",
+]
+# Web GUI: pyx2cscope -w
+web = [
+  "flask>=3.0.3,<4.0.0",
+  "flask-socketio>=5.3.4,<6.0.0",
+]
+# Everything the scripts in pyx2cscope/examples need (plotting and data export)
+examples = [
+  "numpy>=1.26.0,<3.0.0",
+  "matplotlib>=3.7.2,<4.0.0",
+  "pandas>=2.0.0,<4.0.0",
+]
+# Both GUIs, as shipped in the standalone executable
+gui = ["pyx2cscope[qt,web]"]
 dev = [
+  "pyx2cscope[gui,examples]",
   "pre-commit==4.3.0",
   "pylint==3.1.0",
   "pytest==8.1.1",
@@ -47,6 +62,10 @@ docs = [
   "sphinx-rtd-theme==2.0.0",
 ]
 build = [
+  # The executable ships both GUIs (numpy comes with [qt]) and matplotlib for plotting in the
+  # Scripting tab. Other packages (pandas, scipy, ...) are added by users with --install.
+  "pyx2cscope[gui]",
+  "matplotlib>=3.7.2,<4.0.0",
   "build>=1.2.2",
   "pyinstaller>=6.11.0",
   "requests==2.31.0",
@@ -63,6 +82,12 @@ pyx2cscope = "pyx2cscope.__main__:main"
 
 [tool.setuptools.packages.find]
 include = ["pyx2cscope*"]
+
+# Non-Python files the GUIs need at runtime (icons, scripting help, web templates and static files)
+[tool.setuptools.package-data]
+"pyx2cscope.gui" = ["img/*"]
+"pyx2cscope.gui.resources" = ["*.md"]
+"pyx2cscope.gui.web" = ["templates/**/*", "static/**/*"]
 
 [tool.ruff]
 line-length = 120

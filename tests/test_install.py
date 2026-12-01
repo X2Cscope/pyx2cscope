@@ -60,7 +60,7 @@ def test_x2cscope_install_script_bin():
 
 
 def test_required_libraries_importable():
-    """Check that all required libraries are importable after install."""
+    """Check that the libraries of the dev install (core, gui and examples extras) are importable."""
     import importlib
 
     required = {
@@ -74,6 +74,7 @@ def test_required_libraries_importable():
         "elftools": "pyelftools",
         "PyQt5": "PyQt5",
         "pyqtgraph": "pyqtgraph",
+        "pandas": "pandas",
     }
     missing = []
     for module, package in required.items():

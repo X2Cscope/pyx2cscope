@@ -15,6 +15,7 @@ from flask import Flask, Response, jsonify, render_template, request
 
 from pyx2cscope import __version__, set_logger
 from pyx2cscope.gui import web
+from pyx2cscope.gui.search import more_matches_text, search_names
 from pyx2cscope.gui.web.scope import web_scope
 from pyx2cscope.gui.web.ws_handlers import socketio
 from pyx2cscope.variable.variable_factory import FileType
@@ -252,17 +253,18 @@ def variables_autocomplete():
     Receiving at least 3 letters, the function will search on pyX2Cscope parsed variables to find similar matches,
     returning a list of possible candidates. Access this function over {server_url}/variables.
     Use the query parameter ``sfr=true`` to search SFRs instead of firmware variables.
+    At most ``MAX_SEARCH_RESULTS`` matches are returned; if there are more, a disabled hint item follows them.
     """
     query = request.args.get("q", "")
     sfr = request.args.get("sfr", "false").lower() == "true"
     items = []
     if web_scope.is_connected():
         var_list = web_scope.list_sfr() if sfr else web_scope.list_variables()
-        items = [
-            {"id": var, "text": var}
-            for var in var_list
-            if query.lower() in var.lower()
-        ]
+        matches, total = search_names(var_list, query)
+        items = [{"id": var, "text": var} for var in matches]
+        if total > len(matches):
+            # Select2 shows disabled items but does not let the user select them
+            items.append({"id": "", "text": more_matches_text(total, len(matches)), "disabled": True})
     return jsonify({"items": items})
 
 
