@@ -33,13 +33,13 @@ interfaces. The GUIs and plotting packages are optional extras:
      - numpy, matplotlib and pandas: everything the scripts in ``pyx2cscope/examples`` need, and
        plotting in your own scripts
    * - ``pip install "pyx2cscope[gui]"``
-     - Both GUIs, as shipped in the standalone executable
+     - Both GUIs
 
 Extras can be combined, e.g. ``pip install "pyx2cscope[web,examples]"`` (used by the Raspberry Pi
 installer). Starting a GUI whose extra is not installed stops with the ``pip install`` command to run.
 The quotes keep shells such as zsh from interpreting the brackets.
 
-The standalone executable always contains both GUIs; nothing changes for its users.
+The standalone executable always contains both GUIs and the ``examples`` packages; nothing changes for its users.
 
 System installation
 -------------------
