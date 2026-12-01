@@ -17,7 +17,7 @@ the application loads the ELF and connects to the target immediately.
 With pip, the Qt GUI needs the ``pyx2cscope[qt]`` extra and the Web GUI the ``pyx2cscope[web]`` extra
 (``pyx2cscope[gui]`` installs both, see :doc:`install`). If the extra is missing, pyX2Cscope stops and
 prints the ``pip install`` command to run. ``--help``, ``--version`` and ``--vscode-task`` work without
-any extra. The standalone executable always contains both GUIs and the ``examples`` packages.
+any extra. The standalone executable always contains both GUIs, numpy and matplotlib.
 
 Quick reference
 ---------------

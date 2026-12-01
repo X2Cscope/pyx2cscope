@@ -39,7 +39,9 @@ Extras can be combined, e.g. ``pip install "pyx2cscope[web,examples]"`` (used by
 installer). Starting a GUI whose extra is not installed stops with the ``pip install`` command to run.
 The quotes keep shells such as zsh from interpreting the brackets.
 
-The standalone executable always contains both GUIs and the ``examples`` packages; nothing changes for its users.
+The standalone executable always contains both GUIs, numpy and matplotlib, as before; nothing changes for its users.
+Other packages a script needs, such as ``pandas`` or ``scipy``, are added with ``pyX2Cscope.exe --install``
+(see :doc:`cli`).
 
 System installation
 -------------------

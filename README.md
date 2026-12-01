@@ -34,7 +34,7 @@ plotting packages are optional extras:
 | `pip install "pyx2cscope[qt]"` | Qt desktop GUI (PyQt5, pyqtgraph, numpy) |
 | `pip install "pyx2cscope[web]"` | Web GUI (Flask, Flask-SocketIO) |
 | `pip install "pyx2cscope[examples]"` | numpy, matplotlib, pandas: what the scripts in `pyx2cscope/examples` need |
-| `pip install "pyx2cscope[gui]"` | Both GUIs (the standalone executable ships `gui` and `examples`) |
+| `pip install "pyx2cscope[gui]"` | Both GUIs (the standalone executable ships both GUIs plus matplotlib) |
 
 Building your own GUI? [`pyx2cscope/examples/minimal_gui.py`](pyx2cscope/examples/minimal_gui.py) is a
 small Tkinter starting point that runs with the library alone.
