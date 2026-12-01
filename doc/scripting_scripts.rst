@@ -190,8 +190,11 @@ to scripts.
 
 .. code-block:: console
 
-   pip install pyx2cscope
+   pip install "pyx2cscope[gui]"
    python -m pyx2cscope -e firmware.elf
+
+``[gui]`` installs both GUIs, as in the executable; add ``[examples]`` for numpy, matplotlib and pandas. Use
+``pyx2cscope[qt]`` or ``pyx2cscope[web]`` for only one of the GUIs (see :doc:`install`).
 
 Or, to get a specific interface:
 

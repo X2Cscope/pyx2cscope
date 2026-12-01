@@ -22,8 +22,22 @@ Create a virtual environment and install pyx2cscope using the following commands
 ```
 python -m venv .venv
 .venv\Scripts\activate
-pip install pyx2cscope
+pip install "pyx2cscope[gui]"
 ```
+
+`pip install pyx2cscope` installs only the library, for scripts and your own user interfaces. The GUIs and
+plotting packages are optional extras:
+
+| Install | Adds |
+|---|---|
+| `pip install pyx2cscope` | Library only (X2CScope class, ELF parser, serial/CAN/TCP) |
+| `pip install "pyx2cscope[qt]"` | Qt desktop GUI (PyQt5, pyqtgraph, numpy) |
+| `pip install "pyx2cscope[web]"` | Web GUI (Flask, Flask-SocketIO) |
+| `pip install "pyx2cscope[examples]"` | numpy, matplotlib, pandas: what the scripts in `pyx2cscope/examples` need |
+| `pip install "pyx2cscope[gui]"` | Both GUIs, as shipped in the standalone executable |
+
+Building your own GUI? [`pyx2cscope/examples/minimal_gui.py`](pyx2cscope/examples/minimal_gui.py) is a
+small Tkinter starting point that runs with the library alone.
 
 ## Start GUI
 

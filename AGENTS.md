@@ -9,8 +9,11 @@ embedded target (dsPIC, PIC32, SAM/ARM, dsPIC33A). Human-facing docs live in `RE
 - Python `>=3.10,<3.15` (CI tests 3.10, 3.12, 3.13, 3.14 on Ubuntu).
 - Packaging: setuptools via `pyproject.toml` only (no setup.py, poetry or uv). Use `pip`.
 - Core dependencies: `mchplnet` (LNet protocol and serial/CAN/TCP interfaces), `pyelftools` (DWARF/ELF
-  parsing), `pyserial`, `python-can`, `numpy`, `pyyaml`.
-- GUIs: PyQt5 + pyqtgraph (desktop) and Flask + Flask-SocketIO (web).
+  parsing), `pyserial`, `python-can`, `pyyaml`. `pip install pyx2cscope` installs only these.
+- GUIs are optional extras: `[qt]` PyQt5 + pyqtgraph + numpy (desktop), `[web]` Flask + Flask-SocketIO,
+  `[examples]` numpy + matplotlib + pandas (scripts in `examples/`, plotting), `[gui]` both GUIs (what
+  the executable ships). Core modules (`x2cscope`, `parser`, `variable`, `utils`) must never import a
+  GUI or `[examples]` package; `tests/test_optional_dependencies.py` checks this.
 - Docs: Sphinx with `sphinx-autoapi`, `myst-parser`, `sphinx_rtd_theme`.
 - Distribution: PyPI wheel, plus PyInstaller executables for Windows and Linux.
 
@@ -32,7 +35,6 @@ pyx2cscope/                 Package source
   gui/qt/                   Qt GUI: main_window, controllers/, models/, tabs/, workers/, dialogs/
   gui/web/                  Flask GUI: app.py, scope.py (web_scope singleton), ws_handlers.py, views/,
                             templates/, static/
-  gui/watchView/            Legacy matplotlib/PyQt5 GUI
   gui/resources/            Scripting tab help and template
   examples/                 Example scripts (all need real hardware)
 tests/                      pytest suite; tests/data/ holds reference ELF files
@@ -56,13 +58,22 @@ python -m venv .venv
 .venv\Scripts\activate            # Windows
 source .venv/bin/activate         # Linux/macOS
 pip install -e ".[dev,docs,build]"
-git submodule update --init       # mchplnet develop, needed on the develop branch:
+git submodule update --init       # mchplnet at the commit recorded in this branch
 pip install --no-deps -e ./mchplnet
 ```
 
-`develop` is tested against mchplnet `develop` (the submodule commit). CI does the same for pull
-requests into `develop`; pull requests into `main` (releases) are tested against the released mchplnet
-pinned in `pyproject.toml`. Before a release, release mchplnet and raise that pin.
+The `mchplnet/` submodule records one mchplnet commit, not a branch. Merging `develop` into `main`
+copies that commit to `main`, so the pointer must be right before every release:
+
+- `develop` points to a released mchplnet (the tag `v<version>` on mchplnet `main`), the same version
+  as the `mchplnet==<version>` pin in `pyproject.toml`. Raise the pin and move the submodule together.
+- A feature branch that needs unreleased mchplnet code may point to a commit on mchplnet `develop`.
+  It can stay there on `develop` only until the next pyX2Cscope release.
+- Before a release (pull request into `main`), release mchplnet, then point the submodule to the new
+  tag and raise the pin in the same commit.
+
+CI tests pull requests into `develop` against the submodule commit and pull requests into `main`
+against the released mchplnet pinned in `pyproject.toml`.
 
 | Task | Command |
 |---|---|
@@ -161,7 +172,7 @@ over `logging`.
 - `x2cscope.list_variables()` and `x2cscope.list_sfr()` return the names found in the ELF file.
 - `x2cscope.get_variable("name")` returns a `Variable`, or `None` if the name is unknown. Struct
   members and array elements use C syntax: `"motor.apiData.velocityReference"`, `"my_array2D[1][0]"`,
-  and for arrays of structs the index follows the array: `"wizards[3].batman1.zowie"`.
+  and for arrays of structs the index follows the array: `"motor.dalphabetaOut[1].alpha"`.
   Use `get_variable("NAME", sfr=True)` for peripheral registers (SFRs).
 - `var.get_value()` reads from the target. Arrays return a flat list. On a communication error it
   logs the error and returns `None`.
