@@ -62,8 +62,10 @@ docs = [
   "sphinx-rtd-theme==2.0.0",
 ]
 build = [
-  # The executable ships both GUIs plus numpy, matplotlib and pandas for the Scripting tab
-  "pyx2cscope[gui,examples]",
+  # The executable ships both GUIs (numpy comes with [qt]) and matplotlib for plotting in the
+  # Scripting tab. Other packages (pandas, scipy, ...) are added by users with --install.
+  "pyx2cscope[gui]",
+  "matplotlib>=3.7.2,<4.0.0",
   "build>=1.2.2",
   "pyinstaller>=6.11.0",
   "requests==2.31.0",
