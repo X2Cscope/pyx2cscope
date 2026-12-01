@@ -265,8 +265,8 @@ structs or unions, the members follow the index, and nested arrays get their own
 .. code-block:: python
 
     x2c_scope.get_variable("my_array2D[1][0]")
-    x2c_scope.get_variable("wizards[3].batman1.zowie")                     # WIZARD wizards[10];
-    x2c_scope.get_variable("wizards[3].batman1.nananananananana[2].that")  # array inside an array element
+    x2c_scope.get_variable("motor.dalphabetaOut[1].alpha")           # array of structs
+    x2c_scope.get_variable("motor.channels[2].samples[5]")           # array inside an array element
 
 Reading values
 ^^^^^^^^^^^^^^

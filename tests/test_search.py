@@ -7,12 +7,12 @@ from pyx2cscope.gui.search import MAX_SEARCH_RESULTS, search_names
 HTTP_OK = 200
 EXTRA_NAMES = 500
 TOTAL_NAMES = MAX_SEARCH_RESULTS + EXTRA_NAMES
-NAMES = [f"wizards[{i}].batman1.zowie" for i in range(TOTAL_NAMES)] + ["motorSpeed"]
+NAMES = [f"pwm.history[{i}].current" for i in range(TOTAL_NAMES)] + ["motorSpeed"]
 
 
 def test_search_names_limits_and_counts():
     """Only the first matches are returned, but all matches are counted."""
-    matches, total = search_names(NAMES, "ZOWIE")
+    matches, total = search_names(NAMES, "CURRENT")
     assert total == TOTAL_NAMES
     assert matches == NAMES[:MAX_SEARCH_RESULTS]
 
@@ -48,7 +48,7 @@ def test_web_search_limits_results(flask_client, mocker):
     mocker.patch.object(web_scope, "is_connected", return_value=True)
     mocker.patch.object(web_scope, "list_variables", return_value=NAMES)
 
-    items = json.loads(flask_client.get("/variables?q=zowie").data)["items"]
+    items = json.loads(flask_client.get("/variables?q=current").data)["items"]
     assert len(items) == MAX_SEARCH_RESULTS + 1
     assert items[0] == {"id": NAMES[0], "text": NAMES[0]}
     assert items[-1]["disabled"] is True
