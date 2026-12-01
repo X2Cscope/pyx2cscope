@@ -6,7 +6,7 @@ embedded target (dsPIC, PIC32, SAM/ARM, dsPIC33A). Human-facing docs live in `RE
 
 ## Tech stack
 
-- Python `>=3.10,<3.15` (CI tests 3.10, 3.12, 3.13, 3.14 on Ubuntu).
+- Python `>=3.10,<3.16` (CI tests 3.10, 3.12, 3.13, 3.14, 3.15 on Ubuntu).
 - Packaging: setuptools via `pyproject.toml` only (no setup.py, poetry or uv). Use `pip`.
 - Core dependencies: `mchplnet` (LNet protocol and serial/CAN/TCP interfaces), `pyelftools` (DWARF/ELF
   parsing), `pyserial`, `python-can`, `pyyaml`. `pip install pyx2cscope` installs only these.
