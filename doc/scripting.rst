@@ -533,6 +533,53 @@ Internally, LNET uses a 0-based value, but pyX2Cscope exposes this parameter as 
 Additional information on how to change triggers, clear and change sample time, may be
 found on the API documentation.
 
+Scope Streaming
+^^^^^^^^^^^^^^^
+
+With firmware that calls ``X2Cscope_EnableStreaming()`` (X2Cscope library with scope streaming), the
+scope channels can be sampled continuously, without a capture length. The device pushes the samples;
+a background thread receives them, and ``get_stream_data()`` returns the samples received since the last
+call. Check support with ``x2c_scope.supports_streaming()``.
+
+.. code-block:: python
+
+    x2c_scope.clear_all_scope_channel()
+    x2c_scope.add_scope_channel(x2c_scope.get_variable("motor.idqCmd.q"))
+    x2c_scope.add_scope_channel(x2c_scope.get_variable("motor.omegaElectrical"))
+
+    x2c_scope.start_stream(sample_time=10, update_frequency_hz=20_000)   # 2 kHz
+    while running:
+        time.sleep(0.1)
+        data = x2c_scope.get_stream_data()
+        process(data.time, data.channels["motor.idqCmd.q"])
+    x2c_scope.stop_stream()
+
+``start_stream()`` streams all scope channels (or the ``variables`` given). Its arguments:
+
+* ``sample_time``: stream every n-th call of ``X2Cscope_Update()``, as ``set_sample_time()``.
+* ``update_frequency_hz``: the call rate of ``X2Cscope_Update()``. Needed for ``data.time`` (seconds) and
+  for the keep-alive.
+* ``auto_sample_time`` (default ``True``): the device doubles the sample time while samples are lost.
+* ``keep_alive_s`` (default 2 s): the device stops streaming if the host is silent this long, e.g. after
+  the script crashed. The background thread keeps the stream alive.
+* ``ring_samples``: size of the stream buffer on the device. The default fits two stream frames and takes
+  at most a quarter of the scope buffer; the rest stays available for triggered captures.
+
+``get_stream_data()`` returns a ``StreamData``:
+
+* ``ticks``: ``X2Cscope_Update()`` tick of every sample since the start; ``time`` the same in seconds.
+* ``channels``: values per channel name.
+* ``gaps``: ``(index, lost)`` pairs: ``lost`` samples are missing before sample ``index``. They are lost when
+  the link cannot transfer the data rate; the time axis stays correct across a gap.
+* ``stopped`` and ``stop_reason``: the stream ended (stopped by the host, scope channels changed, or the
+  keep-alive timed out / the connection was lost).
+
+Triggered captures work while a stream is running if the channel list stays the same:
+``request_scope_data()`` with other channels stops the stream. Reading and writing variables works as
+usual. How many samples per second arrive depends on the link: on a 10BASE-T1S connection (TCP/IP), 3
+channels were streamed at the full 20 kHz update rate with 99 % of the samples; a UART link carries much
+less (see the ring-size table in the firmware library's ``doc/scope_streaming.md``).
+
 ELF Compatibility Check
 ^^^^^^^^^^^^^^^^^^^^^^^
 

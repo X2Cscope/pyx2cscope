@@ -17,6 +17,7 @@ from mchplnet.interfaces.factory import InterfaceFactory, InterfaceType
 from mchplnet.lnet import LNet
 from mchplnet.services.frame_load_parameter import LoadScopeData
 from mchplnet.services.scope import ScopeChannel, ScopeTrigger
+from pyx2cscope.stream import ScopeStream, StreamChannel, StreamData, default_ring_samples
 from pyx2cscope.variable.variable import Variable, VariableInfo
 from pyx2cscope.variable.variable_factory import FileType, VariableFactory
 
@@ -98,6 +99,7 @@ class X2CScope:
         self.scope_setup = self.lnet.get_scope_setup()
         self.convert_list = {}
         self.uc_width = self.variable_factory.device_info.uc_width
+        self._stream: Optional[ScopeStream] = None
 
     def set_interface(self, interface: Interface):
         """Set the communication interface for the scope.
@@ -115,7 +117,8 @@ class X2CScope:
         self.interface.start()
 
     def disconnect(self):
-        """Terminate the connection with the scope interface."""
+        """Terminate the connection with the scope interface (a running stream is stopped first)."""
+        self.stop_stream()
         self.interface.stop()
 
     def list_variables(self) -> List[str]:
@@ -482,6 +485,93 @@ class X2CScope:
             f"Total time for the scope functionality: {total_time_milliseconds} ms"
         )
         return (self.scope_setup.sample_time_factor + 1) * total_time_milliseconds
+
+    # ------------------------------------------------------------------ scope streaming
+
+    def supports_streaming(self) -> bool:
+        """Return True if the firmware supports scope streaming (X2Cscope_EnableStreaming())."""
+        return self.lnet.supports_streaming
+
+    def start_stream(
+        self,
+        variables: Optional[List[Variable]] = None,
+        sample_time: int = 1,
+        update_frequency_hz: Optional[float] = None,
+        ring_samples: Optional[int] = None,
+        auto_sample_time: bool = True,
+        keep_alive_s: float = 2.0,
+    ) -> ScopeStream:
+        """Start streaming scope channels continuously.
+
+        The channels are the scope channels added with :meth:`add_scope_channel`. Streaming runs next to
+        triggered captures: :meth:`request_scope_data` with the same channels keeps the stream running,
+        a changed channel list stops it. A background thread receives the samples; collect them with
+        :meth:`get_stream_data`.
+
+        Args:
+            variables: The scope channels to stream; default all of them.
+            sample_time: Stream every n-th X2Cscope_Update() call (1 = every call), as set_sample_time().
+            update_frequency_hz: Call rate of X2Cscope_Update(); gives StreamData.time and the keep-alive.
+            ring_samples: Stream ring size on the device in samples (default: two frames, max 1/4 buffer).
+            auto_sample_time: Let the device double the sample time while samples are lost.
+            keep_alive_s: Device stops after this many s without a request (needs update_frequency_hz).
+
+        Returns:
+            ScopeStream: The running stream, with status, total_samples and total_lost.
+
+        Raises:
+            RuntimeError: If the firmware does not support streaming or no scope channel is set.
+            ValueError: If a variable is not a scope channel or a value is out of range.
+            LNetDeviceError: If the device rejects the request, e.g. error 0x24 while a triggered capture runs.
+        """
+        if not self.supports_streaming():
+            raise RuntimeError("The firmware does not support scope streaming (needs X2Cscope_EnableStreaming())")
+        names = list(self.scope_setup.list_channels())
+        if not names:
+            raise RuntimeError("No scope channel: add channels with add_scope_channel() first")
+        selected = names if variables is None else [v.info.name for v in variables]
+        mask = 0
+        for name in selected:
+            if name not in names:
+                raise ValueError(f"'{name}' is not a scope channel")
+            mask |= 1 << names.index(name)
+        channel_list = self.scope_setup.list_channels()
+        channels = [StreamChannel(name, channel_list[name].data_type_size, self.convert_list[name])
+                    for name in names if mask & (1 << names.index(name))]
+        self.stop_stream()
+        # the device takes the stream channels from the scope configuration; the capture stays idle
+        state = self.scope_setup.scope_state
+        self.scope_setup.set_scope_state(0)
+        try:
+            self.lnet.save_parameter()
+        finally:
+            self.scope_setup.set_scope_state(state)
+        stream = ScopeStream(self.lnet, channels, update_frequency_hz, keep_alive_s or None)
+        if ring_samples is None:
+            ring_samples = default_ring_samples(stream.sample_size, self.lnet.scope_data.data_array_size)
+        stream.start(mask, max(1, sample_time) - 1, ring_samples, auto_sample_time)
+        self._stream = stream
+        return stream
+
+    def get_stream_data(self) -> StreamData:
+        """Return the stream samples received since the last call (empty if no stream was started).
+
+        Returns:
+            StreamData: The ticks, the values per channel, the gaps and whether the stream stopped.
+        """
+        stream = self._stream
+        return stream.get_data() if stream else StreamData()
+
+    def is_streaming(self) -> bool:
+        """Return True while a stream started with :meth:`start_stream` is running."""
+        stream = self._stream
+        return bool(stream and stream.running)
+
+    def stop_stream(self):
+        """Stop the stream. Samples not yet collected stay available in :meth:`get_stream_data`."""
+        stream = self._stream
+        if stream:
+            stream.stop()
 
     def get_device_info(self):
         """Returns the device information as a dictionary."""
