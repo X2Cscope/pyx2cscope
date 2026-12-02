@@ -105,6 +105,39 @@ jobs:
         sleep 2
         pytest -v
 
+  # pyX2Cscope against simulated devices built from every supported X2Cscope library version
+  # (tests/firmware_sim, tests/test_firmware_compat.py).
+  firmware-compat:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        submodules: ${{ github.base_ref != 'main' }}  # mchplnet, see "Use mchplnet from the submodule"
+
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install -e ".[dev]"
+
+    - name: Use mchplnet from the submodule (not for PRs into main)
+      if: github.base_ref != 'main'
+      run: pip install --no-deps -e ./mchplnet
+
+    - name: Build the simulated devices
+      run: |
+        git clone --quiet https://github.com/X2Cscope/X2Cscope_library_make.git x2cscope_lib
+        sh tests/firmware_sim/build_all.sh x2cscope_lib sims
+
+    - name: Run compatibility tests
+      env:
+        X2CSCOPE_SIM_DIR: sims
+      run: pytest -v tests/test_firmware_compat.py
+
   tests-matrix:
     runs-on: ubuntu-latest
     strategy:
