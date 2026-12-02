@@ -81,11 +81,12 @@ class StreamData:
 
 @dataclass
 class StreamChannel:
-    """One streamed channel: name, size in bytes and the conversion from bytes to a value."""
+    """One streamed channel: name, address, size in bytes and the conversion from bytes to a value."""
 
     name: str
     size: int
     convert: Callable[[bytes], Number]
+    address: int = 0
 
 
 def default_ring_samples(sample_size: int, array_size: int) -> int:
@@ -128,23 +129,26 @@ class ScopeStream:
         self._stop_event = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self._ended = threading.Event()
+        self._restarts = 0                     # LNet interface restarts at start (a restart ends the stream)
 
     def _new_chunk(self) -> StreamData:
         return StreamData(channels={c.name: [] for c in self.channels}, update_frequency_hz=self.update_frequency_hz)
 
     # ------------------------------------------------------------------ control
 
-    def start(self, channel_mask: int, prescaler: int, ring_samples: int, auto_prescaler: bool):
+    def start(self, prescaler: int, ring_samples: int, auto_prescaler: bool):
         """Send Stream Control start and start the reader thread."""
         keep_alive = 0
         if self.keep_alive_s:
             keep_alive = min(int(self.keep_alive_s * self.update_frequency_hz), 0xFFFFFFFF)
         self.lnet.get_stream_frames()  # frames of an earlier stream
-        self.status = self.lnet.start_stream(channel_mask, prescaler, ring_samples, auto_prescaler, keep_alive)
+        channels = [(c.address, c.size) for c in self.channels]
+        self.status = self.lnet.start_stream(channels, prescaler, ring_samples, auto_prescaler, keep_alive)
         if self.status.sample_size != self.sample_size:
             self.lnet.stop_stream()
             raise RuntimeError(f"stream sample size: device {self.status.sample_size} bytes, "
-                               f"expected {self.sample_size} (channel configuration not saved?)")
+                               f"expected {self.sample_size}")
+        self._restarts = getattr(self.lnet, "interface_restarts", 0)
         self._thread = threading.Thread(target=self._run, name="pyx2cscope-stream", daemon=True)
         self._thread.start()
 
@@ -191,6 +195,10 @@ class ScopeStream:
                 if next_keep_alive and time.monotonic() >= next_keep_alive and not self._ended.is_set():
                     self.status = self.lnet.get_stream_status()
                     next_keep_alive = time.monotonic() + interval
+                if getattr(self.lnet, "interface_restarts", 0) != self._restarts and not self._ended.is_set():
+                    # the connection was re-opened: the device stopped the stream, its final frame is lost
+                    self._end(STOP_REASON_HOST_LOST)
+                    return
             except (LNetError, OSError, TimeoutError, ValueError) as error:
                 logging.error("stream reader: %s", error)
                 self.error = error
@@ -198,6 +206,13 @@ class ScopeStream:
                 return
             if not queued:
                 time.sleep(POLL_IDLE_S)
+
+    def _end(self, reason: str):
+        """End the stream on the host side without a final frame (e.g. the connection was re-opened)."""
+        with self._lock:
+            self._data.stopped = True
+            self._data.stop_reason = reason
+        self._ended.set()
 
     def _unwrap(self, raw_tick: int) -> int:
         """Return the 32-bit device tick as a tick that keeps counting past 2**32."""

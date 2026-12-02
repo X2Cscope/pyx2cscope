@@ -30,6 +30,7 @@ logging.basicConfig(
 # Define constants for magic values
 UC_WIDTH_16BIT = 2
 UC_WIDTH_32BIT = 4
+MAX_STREAM_CHANNELS = 8
 
 
 def get_variable_as_scope_channel(variable: Variable) -> ScopeChannel:
@@ -494,22 +495,22 @@ class X2CScope:
 
     def start_stream(
         self,
-        variables: Optional[List[Variable]] = None,
+        variables: List[Variable],
         stream_sample_time: int = 1,
         update_frequency_hz: Optional[float] = None,
         ring_samples: Optional[int] = None,
         auto_stream_sample_time: bool = True,
         keep_alive_s: float = 2.0,
     ) -> ScopeStream:
-        """Start streaming scope channels continuously.
+        """Start streaming variables continuously.
 
-        The channels are the scope channels added with :meth:`add_scope_channel`. Streaming runs next to
-        triggered captures: :meth:`request_scope_data` with the same channels keeps the stream running,
-        a changed channel list stops it. A background thread receives the samples; collect them with
-        :meth:`get_stream_data`.
+        The stream variables are independent of the scope channels: triggered captures with other
+        channels (:meth:`add_scope_channel`, :meth:`request_scope_data`) work while streaming. A triggered
+        capture must not be running when the stream starts. A background thread receives the samples;
+        collect them with :meth:`get_stream_data`.
 
         Args:
-            variables: The scope channels to stream; default all of them.
+            variables: The variables to stream (1 to 8, each up to 8 bytes).
             stream_sample_time: Stream every n-th X2Cscope_Update() call; independent of set_sample_time().
             update_frequency_hz: Call rate of X2Cscope_Update(); gives StreamData.time and the keep-alive.
             ring_samples: Stream ring size on the device in samples (default: two frames, max 1/4 buffer).
@@ -520,36 +521,23 @@ class X2CScope:
             ScopeStream: The running stream, with status, total_samples and total_lost.
 
         Raises:
-            RuntimeError: If the firmware does not support streaming or no scope channel is set.
-            ValueError: If a variable is not a scope channel or a value is out of range.
+            RuntimeError: If the firmware does not support streaming.
+            ValueError: If no or too many variables are given, a variable is None, or a value is out of range.
             LNetDeviceError: If the device rejects the request, e.g. error 0x24 while a triggered capture runs.
         """
         if not self.supports_streaming():
             raise RuntimeError("The firmware does not support scope streaming (needs X2Cscope_EnableStreaming())")
-        names = list(self.scope_setup.list_channels())
-        if not names:
-            raise RuntimeError("No scope channel: add channels with add_scope_channel() first")
-        selected = names if variables is None else [v.info.name for v in variables]
-        mask = 0
-        for name in selected:
-            if name not in names:
-                raise ValueError(f"'{name}' is not a scope channel")
-            mask |= 1 << names.index(name)
-        channel_list = self.scope_setup.list_channels()
-        channels = [StreamChannel(name, channel_list[name].data_type_size, self.convert_list[name])
-                    for name in names if mask & (1 << names.index(name))]
+        variables = list(variables or [])
+        if not 1 <= len(variables) <= MAX_STREAM_CHANNELS:
+            raise ValueError(f"start_stream() needs 1 to {MAX_STREAM_CHANNELS} variables, got {len(variables)}")
+        if any(v is None for v in variables):
+            raise ValueError("start_stream(): a variable is None (not found in the ELF file?)")
+        channels = [StreamChannel(v.info.name, v.get_width(), v.bytes_to_value, v.info.address) for v in variables]
         self.stop_stream()
-        # the device takes the stream channels from the scope configuration; the capture stays idle
-        state = self.scope_setup.scope_state
-        self.scope_setup.set_scope_state(0)
-        try:
-            self.lnet.save_parameter()
-        finally:
-            self.scope_setup.set_scope_state(state)
         stream = ScopeStream(self.lnet, channels, update_frequency_hz, keep_alive_s or None)
         if ring_samples is None:
             ring_samples = default_ring_samples(stream.sample_size, self.lnet.scope_data.data_array_size)
-        stream.start(mask, max(1, stream_sample_time) - 1, ring_samples, auto_stream_sample_time)
+        stream.start(max(1, stream_sample_time) - 1, ring_samples, auto_stream_sample_time)
         self._stream = stream
         return stream
 

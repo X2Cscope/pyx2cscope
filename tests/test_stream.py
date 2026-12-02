@@ -37,7 +37,6 @@ ELF_16 = os.path.join(os.path.dirname(data.__file__), "mc_foc_sl_fip_dspic33ck_m
 RESERVED = (0x55, 0x02)
 F_UPDATE = 20_000
 WAIT_S = 2.0
-SCOPE_STATE_DEFAULT = 2
 U16_SIZE = 2
 I8_SIZE = 1
 SAMPLE_SIZE = U16_SIZE + I8_SIZE
@@ -76,10 +75,10 @@ class FakeLNet:
         with self.lock:
             self.frames.append(raw)
 
-    def start_stream(self, mask, prescaler, ring, auto, keep_alive):
+    def start_stream(self, channels, prescaler, ring, auto, keep_alive):
         """Start: remember the arguments."""
-        self.calls.append(("start", mask, prescaler, ring, auto, keep_alive))
-        self.status = replace(self.status, running=True, channel_mask=mask, prescaler=prescaler,
+        self.calls.append(("start", channels, prescaler, ring, auto, keep_alive))
+        self.status = replace(self.status, running=True, channel_count=len(channels), prescaler=prescaler,
                               ring_samples=ring, keep_alive=keep_alive)
         return self.status
 
@@ -128,7 +127,7 @@ def wait_for(condition):
 def started(lnet, **kwargs):
     """Return a started ScopeStream on the fake LNet."""
     s = ScopeStream(lnet, CHANNELS, **kwargs)
-    s.start(0x03, 0, 16, True)
+    s.start(0, 16, True)
     return s
 
 
@@ -239,6 +238,20 @@ def test_buffer_limit(monkeypatch):
     s.stop()
 
 
+def test_interface_restart_ends_stream():
+    """A re-opened connection ends the stream with 'connection lost' (the device stopped it)."""
+    lnet = FakeLNet()
+    lnet.interface_restarts = 0
+    s = started(lnet)
+    lnet.push(build_stream_frame(0, [(1, 0)]))
+    assert wait_for(lambda: s.total_samples == 1)
+    lnet.interface_restarts = 1
+    assert wait_for(lambda: not s.running)
+    d = s.get_data()
+    assert d.stopped and d.stop_reason == STOP_REASON_HOST_LOST
+    s.stop()
+
+
 def test_reader_error_ends_stream():
     """A communication error in the reader thread ends the stream and is kept in .error."""
     lnet = FakeLNet()
@@ -272,42 +285,38 @@ def scope(mocker):
     return x2c
 
 
-def test_start_stream_selects_channels(scope, mocker):
-    """The mask follows the scope channel order; scope state is idle for the save, then restored."""
+def test_start_stream_sends_variables(scope, mocker):
+    """The stream channels are the given variables (address, size), independent of the scope channels."""
     names = [n for n in scope.list_variables() if scope.get_variable(n) and "[" not in n][:3]
     variables = [scope.get_variable(n) for n in names]
-    for v in variables:
-        scope.add_scope_channel(v)
-    states = []
-    mocker.patch.object(scope.lnet, "save_parameter", side_effect=lambda: states.append(scope.scope_setup.scope_state))
-    sizes = [v.get_width() for v in variables]
+    scope.add_scope_channel(variables[1])            # a scope channel the stream does not use
+    save = mocker.patch.object(scope.lnet, "save_parameter")
     fake = FakeLNet()
-    fake.status = replace(fake.status, sample_size=sizes[0] + sizes[2])
+    fake.status = replace(fake.status, sample_size=variables[0].get_width() + variables[2].get_width())
     mocker.patch.object(scope.lnet, "start_stream", side_effect=fake.start_stream)
     mocker.patch.object(scope.lnet, "stop_stream", side_effect=fake.stop_stream)
     mocker.patch.object(scope.lnet, "poll_stream", side_effect=fake.poll_stream)
     mocker.patch.object(scope.lnet, "get_stream_frames", side_effect=fake.get_stream_frames)
     stream = scope.start_stream([variables[0], variables[2]], stream_sample_time=5, ring_samples=20)
-    assert fake.calls[0][:4] == ("start", 0b101, 4, 20)
-    assert states == [0] and scope.scope_setup.scope_state == SCOPE_STATE_DEFAULT
+    expected = [(v.info.address, v.get_width()) for v in (variables[0], variables[2])]
+    assert fake.calls[0][:4] == ("start", expected, 4, 20)
+    save.assert_not_called()                          # the scope configuration is not touched
+    assert list(scope.get_scope_channel_list()) == [names[1]]
     assert [c.name for c in stream.channels] == [names[0], names[2]]
     assert scope.is_streaming()
     scope.stop_stream()
     assert not scope.is_streaming()
 
 
-def test_start_stream_errors(scope, mocker):
-    """Unsupported firmware, no channels and foreign variables are rejected."""
-    with pytest.raises(RuntimeError, match="No scope channel"):
-        scope.start_stream()
-    name = next(n for n in scope.list_variables() if "[" not in n)
-    other = next(n for n in scope.list_variables() if "[" not in n and n != name)
-    scope.add_scope_channel(scope.get_variable(name))
-    with pytest.raises(ValueError, match="not a scope channel"):
-        scope.start_stream([scope.get_variable(other)])
+def test_start_stream_errors(scope):
+    """Unsupported firmware, no variables, too many and None are rejected."""
+    variable = scope.get_variable(next(n for n in scope.list_variables() if "[" not in n))
+    for bad in ([], [variable] * 9, [None]):
+        with pytest.raises(ValueError):
+            scope.start_stream(bad)
     scope.lnet.scope_data = replace(scope.lnet.scope_data, scope_version=0x82)
     with pytest.raises(RuntimeError, match="does not support"):
-        scope.start_stream()
+        scope.start_stream([variable])
 
 
 def test_get_stream_data_without_stream(scope):

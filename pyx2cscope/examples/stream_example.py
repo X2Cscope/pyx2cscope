@@ -34,14 +34,15 @@ if not x2cscope.supports_streaming():
 out_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "stream.csv")
 samples = lost = 0
 try:
-    x2cscope.clear_all_scope_channel()
+    variables = []
     for name in CHANNEL_VARS:
         variable = x2cscope.get_variable(name)
         if variable is None:
             raise SystemExit(f"Variable '{name}' not found in the ELF file.")
-        x2cscope.add_scope_channel(variable)
+        variables.append(variable)
 
-    stream = x2cscope.start_stream(stream_sample_time=STREAM_SAMPLE_TIME, update_frequency_hz=UPDATE_FREQUENCY_HZ)
+    stream = x2cscope.start_stream(variables, stream_sample_time=STREAM_SAMPLE_TIME,
+                                   update_frequency_hz=UPDATE_FREQUENCY_HZ)
     print(f"Streaming {len(CHANNEL_VARS)} channels at {UPDATE_FREQUENCY_HZ / STREAM_SAMPLE_TIME:.0f} Hz "
           f"(ring {stream.status.ring_samples} samples)")
     with open(out_file, "w", newline="") as f:

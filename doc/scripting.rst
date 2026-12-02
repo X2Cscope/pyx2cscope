@@ -537,24 +537,22 @@ Scope Streaming
 ^^^^^^^^^^^^^^^
 
 With firmware that calls ``X2Cscope_EnableStreaming()`` (X2Cscope library with scope streaming), the
-scope channels can be sampled continuously, without a capture length. The device pushes the samples;
+variables can be sampled continuously, without a capture length. The device pushes the samples;
 a background thread receives them, and ``get_stream_data()`` returns the samples received since the last
 call. Check support with ``x2c_scope.supports_streaming()``.
 
 .. code-block:: python
 
-    x2c_scope.clear_all_scope_channel()
-    x2c_scope.add_scope_channel(x2c_scope.get_variable("motor.idqCmd.q"))
-    x2c_scope.add_scope_channel(x2c_scope.get_variable("motor.omegaElectrical"))
-
-    x2c_scope.start_stream(stream_sample_time=10, update_frequency_hz=20_000)   # 2 kHz
+    variables = [x2c_scope.get_variable("motor.idqCmd.q"), x2c_scope.get_variable("motor.omegaElectrical")]
+    x2c_scope.start_stream(variables, stream_sample_time=10, update_frequency_hz=20_000)   # 2 kHz
     while running:
         time.sleep(0.1)
         data = x2c_scope.get_stream_data()
         process(data.time, data.channels["motor.idqCmd.q"])
     x2c_scope.stop_stream()
 
-``start_stream()`` streams all scope channels (or the ``variables`` given). Its arguments:
+``start_stream()`` streams the given variables (1 to 8). They are independent of the scope channels.
+Its other arguments:
 
 * ``stream_sample_time``: stream every n-th call of ``X2Cscope_Update()`` (1 = every call). It is
   independent of ``set_sample_time()``, which only applies to triggered captures.
@@ -573,12 +571,13 @@ call. Check support with ``x2c_scope.supports_streaming()``.
 * ``channels``: values per channel name.
 * ``gaps``: ``(index, lost)`` pairs: ``lost`` samples are missing before sample ``index``. They are lost when
   the link cannot transfer the data rate; the time axis stays correct across a gap.
-* ``stopped`` and ``stop_reason``: the stream ended (stopped by the host, scope channels changed, or the
-  keep-alive timed out / the connection was lost).
+* ``stopped`` and ``stop_reason``: the stream ended (stopped by the host, or the keep-alive timed out /
+  the connection was lost).
 
-Triggered captures work while a stream is running if the channel list stays the same:
-``request_scope_data()`` with other channels stops the stream. Reading and writing variables works as
-usual. How many samples per second arrive depends on the link: on a 10BASE-T1S connection (TCP/IP), 3
+Triggered captures with any scope channels (``add_scope_channel()``, ``request_scope_data()``) work while
+a stream is running; they use the part of the scope buffer the stream does not use. A stream can only be
+started while no triggered capture is running (device error ``0x24``). Reading and writing variables
+works as usual. How many samples per second arrive depends on the link: on a 10BASE-T1S connection (TCP/IP), 3
 channels were streamed at the full 20 kHz update rate with 99 % of the samples; a UART link carries much
 less (see the ring-size table in the firmware library's ``doc/scope_streaming.md``).
 
