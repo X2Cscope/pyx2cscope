@@ -377,12 +377,10 @@ class ScopeViewTab(BaseTab):
         self._sampling_active = False
         self._sample_button.setText("Sample")
 
-        x2cscope = self._app_state.x2cscope
-        if x2cscope:
-            x2cscope.clear_all_scope_channel()
-
-        # Emit signal to notify DataPoller
+        # Stop the DataPoller first, then clear the channels under the AppState lock: otherwise the
+        # poller can re-arm the scope with an empty channel list (device answers 0x14 Format error)
         self.scope_sampling_changed.emit(False, False)
+        self._app_state.stop_scope()
 
         logging.info("Stopped scope sampling")
 

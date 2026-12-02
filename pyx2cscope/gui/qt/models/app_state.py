@@ -647,10 +647,10 @@ class AppState(QObject):
             self._mutex.unlock()
 
     def request_scope_data(self):
-        """Request scope data (thread-safe)."""
+        """Request scope data (thread-safe); does nothing without scope channels (e.g. after stop)."""
         self._mutex.lock()
         try:
-            if self._x2cscope:
+            if self._x2cscope and self._x2cscope.scope_setup.list_channels():
                 self._x2cscope.request_scope_data()
         finally:
             self._mutex.unlock()
