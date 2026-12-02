@@ -212,6 +212,25 @@ The time between two stored samples is `n / f_scope` seconds, where `n` is the s
 `i * n / f_scope`. `get_scope_sample_time(t_us)` returns the total capture length in ms for a scope
 call period of `t_us` microseconds.
 
+### Scope streaming (continuous data)
+
+Firmware built with `X2Cscope_EnableStreaming()` streams the scope channels without a capture length
+(`supports_streaming()` is True). Prefer it over repeated triggered captures when the script needs
+continuous data:
+
+- `start_stream(variables, stream_sample_time=1, update_frequency_hz=...,
+  auto_stream_sample_time=True, keep_alive_s=2.0)` with 1 to 8 variables. The stream variables and
+  `stream_sample_time` are independent of the scope channels and `set_sample_time()`; triggered captures
+  with other channels run while streaming (start the stream while no capture runs). Pass `update_frequency_hz`; without it there is
+  no `data.time` and no keep-alive.
+- Call `get_stream_data()` every 50 to 200 ms in the script loop (with the `stop_requested()` check).
+  It returns `ticks`, `time`, `channels`, `gaps` (`(index, lost)`) and `stopped`/`stop_reason`.
+  Samples not collected are kept up to 2 million, then the oldest are dropped.
+- Always call `stop_stream()` in the `finally:` block; `disconnect()` also stops it. Do not stop the GUI's
+  stream: only stop a stream the script started.
+- The implementation is in `pyx2cscope/stream.py` (reader thread, decoding); the protocol is in mchplnet
+  (`start_stream`, `poll_stream`, `parse_stream_frame`). Example: `pyx2cscope/examples/stream_example.py`.
+
 ### Script skeleton
 
 ```python

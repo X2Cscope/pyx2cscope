@@ -193,10 +193,14 @@ class DataPoller(QThread):
                 is_single_shot = self._scope_single_shot
                 self._mutex.unlock()
 
+                self._mutex.lock()
+                still_enabled = self._scope_polling_enabled
+                self._mutex.unlock()
+
                 if is_single_shot:
                     self.set_scope_polling_enabled(False)
-                else:
-                    # Request next data
+                elif still_enabled:
+                    # Request next data (not if sampling was stopped meanwhile)
                     self._app_state.request_scope_data()
 
     # ============= Live Variables (Tab3) =============

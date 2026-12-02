@@ -30,6 +30,7 @@ from pyx2cscope.gui.qt.tabs.help_tab import HelpTab
 from pyx2cscope.gui.qt.tabs.scope_view_tab import ScopeViewTab
 from pyx2cscope.gui.qt.tabs.scripting_tab import ScriptingTab, ScriptRunControl, same_path
 from pyx2cscope.gui.qt.tabs.setup_tab import SetupTab
+from pyx2cscope.gui.qt.tabs.stream_view_tab import StreamViewTab
 from pyx2cscope.gui.qt.tabs.watch_view_tab import WatchViewTab
 from pyx2cscope.gui.qt.workers.data_poller import DataPoller
 from pyx2cscope.utils import get_project_name
@@ -232,6 +233,11 @@ class MainWindow(QMainWindow):
         data_views_layout.addWidget(self._view_splitter)
 
         self._tab_widget.addTab(self._data_views_tab, "Data Views")
+
+        # Stream: continuous scope streaming (firmware with X2Cscope_EnableStreaming())
+        self._stream_view_tab = StreamViewTab(self._app_state, self)
+        self._tab_widget.addTab(self._stream_view_tab, "Stream")
+        self._update_stream_tab(False)
 
         # Tab 3: Scripting
         self._tab_widget.addTab(self._scripting_tab, "Scripting")
@@ -445,6 +451,8 @@ class MainWindow(QMainWindow):
         # Update tabs
         self._scope_view_tab.on_connection_changed(connected)
         self._watch_view_tab.on_connection_changed(connected)
+        self._stream_view_tab.on_connection_changed(connected)
+        self._update_stream_tab(connected)
         self._scripting_tab.on_connection_changed(connected)
 
         if connected:
@@ -452,10 +460,27 @@ class MainWindow(QMainWindow):
         else:
             self._clear_device_info()
 
+    def _update_stream_tab(self, connected: bool):
+        """Enable the Stream tab only while connected to firmware with scope streaming."""
+        x2cscope = self._app_state.x2cscope if connected else None
+        supported = bool(x2cscope and x2cscope.supports_streaming())
+        index = self._tab_widget.indexOf(self._stream_view_tab)
+        if not supported and self._tab_widget.currentIndex() == index:
+            self._tab_widget.setCurrentIndex(0)
+        self._tab_widget.setTabEnabled(index, supported)
+        if supported:
+            tip = "Continuous scope streaming"
+        elif connected:
+            tip = "The firmware does not support scope streaming (X2Cscope library without X2Cscope_EnableStreaming())"
+        else:
+            tip = "Connect to firmware with scope streaming to use this tab"
+        self._tab_widget.setTabToolTip(index, tip)
+
     def _on_variable_list_updated(self, variables: list):
         """Handle variable list update."""
         self._scope_view_tab.on_variable_list_updated(variables)
         self._watch_view_tab.on_variable_list_updated(variables)
+        self._stream_view_tab.on_variable_list_updated(variables)
 
     def _on_view_toggle_changed(self):
         """Handle view toggle button changes."""
@@ -645,6 +670,7 @@ class MainWindow(QMainWindow):
         except ValueError:
             # e.g. an empty CAN channel field; keep at least the interface
             config["connection"] = {"interface": self._setup_tab.interface_type}
+        config["stream_view"] = self._stream_view_tab.get_config()   # Qt only, ignored by the web GUI
         config.update(self._script_config())
         return config
 
@@ -839,6 +865,8 @@ class MainWindow(QMainWindow):
             }
 
         self._scope_view_tab.load_config(raw_scope)
+        if isinstance(config.get("stream_view"), dict):
+            self._stream_view_tab.load_config(config["stream_view"])
         self._watch_view_tab.load_config(raw_watch)
 
         # Load view mode and set toggle buttons
@@ -962,6 +990,7 @@ class MainWindow(QMainWindow):
         """Handle window close event."""
         # Save window state before closing
         self._save_window_state()
+        self._stream_view_tab.shutdown()
 
         # Stop data poller
         self._data_poller.stop()
