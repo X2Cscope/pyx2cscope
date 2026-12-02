@@ -18,6 +18,7 @@ from pyx2cscope.app.device import Device
 
 OUTPUT_FLUSH_S = 0.1
 MAX_OUTPUT_CHUNK = 64 * 1024
+MAX_HISTORY = 200_000
 
 
 class _ThreadOutput(io.TextIOBase):
@@ -76,6 +77,7 @@ class ScriptRunner:
         self._buffer = []
         self._buffer_lock = threading.Lock()
         self._last_flush = 0.0
+        self.history = ""            # output of the last runs, sent to clients that connect later
 
     def status(self):
         """Return the runner state."""
@@ -97,6 +99,7 @@ class ScriptRunner:
             text = "".join(self._buffer)
             self._buffer = []
         self._last_flush = time.monotonic()
+        self.history = (self.history + text)[-MAX_HISTORY:]
         while text:
             self.device.bus.publish("script_output", {"text": text[:MAX_OUTPUT_CHUNK]})
             text = text[MAX_OUTPUT_CHUNK:]
@@ -118,6 +121,7 @@ class ScriptRunner:
         self.running = True
         self.path = path
         self.exit_code = None
+        self.history = ""
         self._stop_requested = False
         self._thread = threading.Thread(target=self._execute, args=(code, path), name="pyx2cscope-script",
                                         daemon=True)

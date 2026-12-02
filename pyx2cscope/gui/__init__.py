@@ -89,6 +89,26 @@ def execute_qt(*args, **kwargs):
     app.exec_()
 
 
+def execute_app(**kwargs):
+    """Start the new pyX2Cscope app (issue #165): desktop window, or a server for browsers with ``web=True``.
+
+    Args:
+        **kwargs: The command-line options (web, dashboard, elf, port, session, host, web_port, root).
+
+    Raises:
+        SystemExit: If the packages of the app are not installed.
+    """
+    from pyx2cscope.app import launcher
+
+    if kwargs.get("web"):
+        launcher.run_server(host=kwargs.get("host") or "localhost", port=int(kwargs.get("web_port") or 5000),
+                            roots=kwargs.get("root"), elf=kwargs.get("elf"), serial_port=kwargs.get("port"),
+                            session=kwargs.get("session"), dashboard=bool(kwargs.get("dashboard")))
+    else:
+        launcher.run_desktop(elf=kwargs.get("elf"), serial_port=kwargs.get("port"), session=kwargs.get("session"),
+                             dashboard=bool(kwargs.get("dashboard")))
+
+
 def execute_web(*args, **kwargs):
     """Starts the web server.
 

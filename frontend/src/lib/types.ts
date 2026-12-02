@@ -1,0 +1,184 @@
+// Shapes of the data the backend sends (see pyx2cscope/app/*.py).
+
+export interface ConnectionParams {
+  elf_file: string;
+  interface: "serial" | "tcp" | "can";
+  port: string;
+  baud_rate: number;
+  host: string;
+  tcp_port: number;
+  can_bustype: string;
+  can_channel: string | number;
+  can_baud_rate: number;
+  can_id_tx: number;
+  can_id_rx: number;
+  can_mode: string;
+}
+
+export interface Status {
+  connected: boolean;
+  params: ConnectionParams;
+  device_info: Record<string, string>;
+  streaming: boolean;
+  variables: number;
+  sfrs: number;
+  elf_changed: boolean;
+  session_path: string | null;
+  session_name: string;
+  settings: Settings;
+}
+
+export interface Settings {
+  update_frequency_hz: number;
+}
+
+export interface VariableDescription {
+  name: string;
+  sfr: boolean;
+  type: string;
+  address: number;
+  byte_size: number;
+  bit_size: number;
+  bit_offset: number;
+  array_size: number;
+  signed: boolean;
+  integer: boolean;
+  enum: Record<string, number>;
+  minimum: number | null;
+  maximum: number | null;
+  kind: "bool" | "enum" | "bits" | "int" | "float" | "array";
+}
+
+export interface WatchItem {
+  name: string;
+  sfr: boolean;
+  live: boolean;
+  scaling: number;
+  offset: number;
+  unit: string;
+}
+
+export interface WatchRow {
+  name: string;
+  sfr: boolean;
+  raw: any;
+  value: any;
+  error: string | null;
+}
+
+export interface ScopeChannel {
+  name: string;
+  sfr: boolean;
+  gain: number;
+  offset: number;
+  visible: boolean;
+}
+
+export interface TriggerSettings {
+  enabled: boolean;
+  channel: string;
+  level: number;
+  edge: "rising" | "falling";
+  delay: number;
+}
+
+export interface ScopeConfig {
+  channels: ScopeChannel[];
+  trigger: TriggerSettings;
+  sample_time: number;
+}
+
+export interface ScopeState {
+  state: "idle" | "single" | "continuous";
+  config: ScopeConfig;
+  captures: number;
+  update_frequency_hz: number;
+}
+
+export interface ScopeCapture {
+  time: number;
+  dt: number;
+  t0: number;
+  samples: number;
+  channels: Record<string, (number | null)[]>;
+  triggered: boolean;
+  capture: number;
+}
+
+export interface StreamState {
+  running: boolean;
+  channels: string[];
+  sfr: boolean[];
+  samples: number;
+  lost: number;
+  stop_reason: string | null;
+  supported: boolean;
+  stream_sample_time: number;
+  auto_stream_sample_time: boolean;
+  update_frequency_hz: number;
+  rate: number;
+  recorded: number;
+}
+
+export interface ScriptState {
+  running: boolean;
+  path: string | null;
+  exit_code: number | null;
+  session_script?: string;
+}
+
+export interface Widget {
+  id: string;
+  name: string;
+  sfr: boolean;
+  kind: string;
+  label: string;
+  unit: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  minimum: number | null;
+  maximum: number | null;
+  step: number | null;
+  ramp_rate: number;
+  writable: boolean;
+}
+
+export interface DashboardState {
+  poll_s: number;
+  widgets: Widget[];
+  armed: boolean;
+  changed: string[];
+  ramping: string[];
+}
+
+export interface RecentSession {
+  path: string;
+  name: string;
+  elf_file: string;
+  interface: string;
+  used_at: string;
+  exists: boolean;
+}
+
+export interface SessionInfo {
+  path: string | null;
+  session: any;
+  recent: RecentSession[];
+}
+
+export interface FileEntry {
+  name: string;
+  path: string;
+  dir: boolean;
+  size: number;
+  mtime: number;
+}
+
+export interface AppInfo {
+  version: string;
+  desktop: boolean;
+  roots: string[];
+  file_kinds: string[];
+}

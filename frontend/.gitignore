@@ -1,0 +1,4 @@
+node_modules/
+*.tsbuildinfo
+# the root .gitignore ignores lib/ (Python build folders); the frontend sources live in src/lib
+!src/lib/

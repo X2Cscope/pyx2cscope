@@ -377,6 +377,14 @@ def _routes_scripts(app: FastAPI, core: AppCore):
         """Script state and the script of the session."""
         return dict(core.scripts.status(), session_script=core.script_path)
 
+    @app.get("/api/script/template", tags=["scripts"])
+    def script_template():
+        """The template for a new script (same as the Scripting tabs of the Qt and web GUIs)."""
+        from importlib import resources
+
+        source = resources.files("pyx2cscope.gui.resources").joinpath("script_template.py").read_text(encoding="utf-8")
+        return {"source": source}
+
     @app.get("/api/script/file", tags=["scripts"])
     def read_script(path: str):
         """Read a script file."""
@@ -612,7 +620,7 @@ def _routes_frontend(app: FastAPI, static_dir: Path):
 
 def _snapshot(core: AppCore) -> Dict[str, Any]:
     """Return the current state of every service, sent to a client when it connects."""
-    return {
+    snapshot = {
         "status": core.status(),
         "settings": core.settings,
         "watch_list": core.watch.to_dict(),
@@ -622,6 +630,13 @@ def _snapshot(core: AppCore) -> Dict[str, Any]:
         "dashboard_state": core.dashboard.status(),
         "session": core.session_info(),
     }
+    if core.scope.last:
+        snapshot["scope"] = core.scope.last
+    if core.scripts.history:
+        snapshot["script_output"] = {"text": core.scripts.history, "replace": True}
+    if core.watch.values:
+        snapshot["watch"] = {"time": 0, "values": list(core.watch.values.values())}
+    return snapshot
 
 
 def default_roots() -> List[str]:

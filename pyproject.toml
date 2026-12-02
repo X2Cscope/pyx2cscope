@@ -96,6 +96,8 @@ include = ["pyx2cscope*"]
 "pyx2cscope.gui" = ["img/*"]
 "pyx2cscope.gui.resources" = ["*.md"]
 "pyx2cscope.gui.web" = ["templates/**/*", "static/**/*"]
+# Built frontend of the new app (npm run build in frontend/)
+"pyx2cscope.app" = ["static/*", "static/assets/*"]
 
 [tool.ruff]
 line-length = 120

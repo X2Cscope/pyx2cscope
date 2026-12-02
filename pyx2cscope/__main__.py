@@ -177,6 +177,29 @@ def build_parser() -> argparse.ArgumentParser:
         help="Start the Web user interface.",
     )
     parser.add_argument(
+        "--app",
+        action="store_true",
+        help="Start the new pyX2Cscope app (preview, needs pyx2cscope[app]): a desktop window, "
+        "or with -w a server for browsers.",
+    )
+    parser.add_argument(
+        "--dashboard",
+        action="store_true",
+        help="Start only the dashboard of the new app (desktop window, or with -w the browser page /dashboard).",
+    )
+    parser.add_argument(
+        "--session",
+        metavar="SESSION_FILE",
+        help="New app: open this session file at start and connect.",
+    )
+    parser.add_argument(
+        "--root",
+        action="append",
+        metavar="FOLDER",
+        help="New app with -w: folder the built-in file browser shares (repeat for several). "
+        "Default: the home folder and the current folder.",
+    )
+    parser.add_argument(
         "-wp",
         "--web-port",
         type=int,
@@ -302,12 +325,16 @@ def main(argv: list | None = None):
     if known_args.vscode_task is not None:
         _create_vscode_task(known_args)
         return
-    _args_check(known_args)
+    if not (known_args.app or known_args.dashboard):
+        # the new app restores its last session instead of using config.ini
+        _args_check(known_args)
 
     logging.root.handlers.clear()
     pyx2cscope.set_logger(level=known_args.log_level, console=known_args.log_console)
 
-    if known_args.web:
+    if known_args.app or known_args.dashboard:
+        gui.execute_app(**known_args.__dict__)
+    elif known_args.web:
         gui.execute_web(**known_args.__dict__)
     else:
         gui.execute_qt(unknown_args, **known_args.__dict__)

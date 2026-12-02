@@ -1,7 +1,9 @@
 """The application backend without the web layer: one target connection and every service on it."""
 
+import json
 import logging
 import os
+import threading
 from typing import Any, Callable, Dict, Optional, Sequence
 
 from pyx2cscope.app import sessions
@@ -16,6 +18,7 @@ from pyx2cscope.app.watch import WatchService
 
 MIN_UPDATE_FREQUENCY_HZ = 1.0
 MAX_UPDATE_FREQUENCY_HZ = 10_000_000.0
+AUTOSAVE_PERIOD_S = 3.0
 
 
 class AppCore:
@@ -45,20 +48,46 @@ class AppCore:
         self.script_path = ""
         self.settings: Dict[str, Any] = {"update_frequency_hz": 20_000.0}
         self._apply_settings()
+        self._autosaved = ""
+        self._autosave_stop = threading.Event()
+        self._autosave_thread: Optional[threading.Thread] = None
 
     # ------------------------------------------------------------------ lifetime
 
     def start(self):
-        """Start the polling threads."""
+        """Start the polling threads and the autosave of the session."""
         self.watch.start()
         self.dashboard.start()
+        self._autosave_stop.clear()
+        self._autosave_thread = threading.Thread(target=self._autosave_loop, name="pyx2cscope-autosave", daemon=True)
+        self._autosave_thread.start()
+
+    def autosave(self) -> bool:
+        """Store the session for the next start if it changed since the last autosave.
+
+        Returns:
+            bool: True if it was written.
+        """
+        data = dict(self.session(), session_path=self.session_path)
+        key = json.dumps(data, sort_keys=True, default=str)
+        if key == self._autosaved:
+            return False
+        try:
+            self.recent.save_autosave(data)
+        except OSError:
+            logging.exception("autosave failed")
+            return False
+        self._autosaved = key
+        return True
+
+    def _autosave_loop(self):
+        while not self._autosave_stop.wait(AUTOSAVE_PERIOD_S):
+            self.autosave()
 
     def shutdown(self):
         """Stop everything, store the session for the next start and close the connection."""
-        try:
-            self.recent.save_autosave(dict(self.session(), session_path=self.session_path))
-        except OSError:
-            logging.exception("autosave failed")
+        self._autosave_stop.set()
+        self.autosave()
         self.scripts.stop()
         self.scope.stop()
         self.stream.stop()

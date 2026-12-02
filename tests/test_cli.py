@@ -261,6 +261,30 @@ class TestCLIExecutionModes:
         mock_execute_web.assert_called_once()
         mock_execute_qt.assert_not_called()
 
+    def test_app_mode_called_with_app_flag(self, mocker):
+        """Test the new app is launched with --app, also together with -w, and not the old GUIs."""
+        mock_execute_qt = mocker.patch("pyx2cscope.gui.execute_qt")
+        mock_execute_web = mocker.patch("pyx2cscope.gui.execute_web")
+        mock_execute_app = mocker.patch("pyx2cscope.gui.execute_app")
+
+        cli.main(["--app", "-w", "-wp", str(WEB_PORT_CUSTOM), "--root", "a", "--root", "b", "--session", "x.x2cs.json"])
+
+        kwargs = mock_execute_app.call_args.kwargs
+        assert kwargs["web"] and kwargs["web_port"] == WEB_PORT_CUSTOM
+        assert kwargs["root"] == ["a", "b"] and kwargs["session"] == "x.x2cs.json"
+        mock_execute_qt.assert_not_called()
+        mock_execute_web.assert_not_called()
+
+    def test_app_does_not_use_config_ini(self, mocker):
+        """The new app restores its own last session; the ELF file of config.ini is not forced on it."""
+        mocker.patch("pyx2cscope.utils.get_elf_file_path", return_value="from_config.elf")
+        mock_execute_app = mocker.patch("pyx2cscope.gui.execute_app")
+
+        cli.main(["--dashboard"])
+
+        assert mock_execute_app.call_args.kwargs["elf"] is None
+        assert mock_execute_app.call_args.kwargs["dashboard"] is True
+
     def test_elf_and_port_forwarded_to_gui(self, mocker, elf_file_path):
         """Test -e and -p are forwarded to the GUI."""
         mock_execute_qt = mocker.patch("pyx2cscope.gui.execute_qt")
@@ -335,3 +359,4 @@ class TestCLILogging:
 
         with pytest.raises(SystemExit):
             parser.parse_args(["-l", "INVALID"])
+
