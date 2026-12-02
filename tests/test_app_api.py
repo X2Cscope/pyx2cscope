@@ -1,0 +1,320 @@
+"""Tests of the application backend (pyx2cscope.app) with a fake target, through the REST API and WebSocket."""
+
+import json
+import os
+import time
+
+import pytest
+
+pytest.importorskip("fastapi")
+pytest.importorskip("httpx")
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from pyx2cscope.app.core import AppCore  # noqa: E402
+from pyx2cscope.app.server import create_app  # noqa: E402
+from pyx2cscope.app.streaming import decode_stream_message  # noqa: E402
+from tests.utils.fake_x2cscope import FakeX2CScope  # noqa: E402
+
+HTTP_OK = 200
+HTTP_FORBIDDEN = 403
+HTTP_NOT_FOUND = 404
+HTTP_CONFLICT = 409
+HTTP_UNPROCESSABLE = 422
+WAIT_S = 5.0
+SPEED = 100
+NEW_SPEED = 250
+CAPTURE_SAMPLES = 100
+UPDATE_HZ = 1000.0
+RAMP_RATE = 2000.0
+SAMPLE_FACTOR = 2
+TRIGGER_DELAY = 10
+SCRIPT_EXIT = 3
+ENUM_ON = 1
+
+
+def wait_for(predicate, timeout=WAIT_S):
+    """Wait until predicate() is true."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if predicate():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+@pytest.fixture
+def elf_file(tmp_path):
+    """A dummy variable file."""
+    path = tmp_path / "firmware.elf"
+    path.write_bytes(b"\x7fELF")
+    return str(path)
+
+
+@pytest.fixture
+def core(tmp_path):
+    """A backend with a fake target, files shared from tmp_path."""
+    core = AppCore(desktop=False, roots=[str(tmp_path)], config_folder=str(tmp_path / "config"),
+                   scope_factory=lambda **kw: FakeX2CScope(**kw))
+    yield core
+    core.shutdown()
+
+
+@pytest.fixture
+def client(core):
+    """A test client of the API."""
+    with TestClient(create_app(core, static_dir=core.files.roots[0] / "nostatic")) as client:
+        yield client
+
+
+@pytest.fixture
+def connected(client, elf_file):
+    """A client connected to the fake target."""
+    r = client.post("/api/connect", json={"elf_file": elf_file, "interface": "serial", "port": "COM9"})
+    assert r.status_code == HTTP_OK, r.text
+    return client
+
+
+def test_info_and_frontend_placeholder(client):
+    """The API answers and / explains that the frontend is not built."""
+    assert client.get("/api/info").json()["desktop"] is False
+    assert "not built" in client.get("/").text
+    assert client.get("/openapi.json").status_code == HTTP_OK
+
+
+def test_connect_status_and_disconnect(connected, core):
+    """Connecting passes the interface settings to X2CScope; disconnect closes it."""
+    status = connected.get("/api/status").json()
+    assert status["connected"] and status["variables"] == len(FakeX2CScope.instances[-1].list_variables())
+    assert core.device.x2cscope.kwargs == {"port": "COM9", "baud_rate": 115200}
+    assert connected.post("/api/disconnect").json()["connected"] is False
+    assert not FakeX2CScope.instances[-1].connected
+
+
+def test_connect_rejects_files_outside_the_roots(client, tmp_path):
+    """In remote mode only files in the shared folders can be used."""
+    outside = os.path.join(os.path.dirname(str(tmp_path)), "other.elf")
+    r = client.post("/api/connect", json={"elf_file": outside})
+    assert r.status_code == HTTP_FORBIDDEN
+
+
+def test_connect_tcp_and_can_parameters(client, core, elf_file):
+    """TCP and CAN settings are mapped to the X2CScope keyword arguments."""
+    client.post("/api/connect", json={"elf_file": elf_file, "interface": "tcp", "host": "10.0.0.2", "tcp_port": 1234})
+    assert core.device.x2cscope.kwargs == {"host": "10.0.0.2", "tcp_port": 1234}
+    client.post("/api/connect", json={"elf_file": elf_file, "interface": "can", "can_bustype": "socketcan",
+                                      "can_channel": "can0"})
+    assert core.device.x2cscope.kwargs["bustype"] == "socketcan"
+    assert core.device.x2cscope.kwargs["channel"] == "can0"
+
+
+def test_variables_search_describe_read_write(connected):
+    """Search, description (kind), read and write with range check."""
+    assert connected.get("/api/variables", params={"q": "buf"}).json() == {"names": ["buf", "buf[0]", "buf[1]"],
+                                                                         "total": 3}
+    assert connected.get("/api/variables", params={"sfr": True}).json()["names"] == ["LATE"]
+    kinds = {n: connected.get("/api/variable", params={"name": n}).json()["kind"]
+             for n in ("speed", "gain", "flag", "mode", "buf")}
+    assert kinds == {"speed": "int", "gain": "float", "flag": "bool", "mode": "enum", "buf": "array"}
+    assert connected.get("/api/variable", params={"name": "mode"}).json()["enum"]["ON"] == ENUM_ON
+    assert connected.post("/api/read", json={"name": "speed"}).json()["value"] == SPEED
+    assert connected.post("/api/write", json={"name": "speed", "value": NEW_SPEED}).json()["value"] == NEW_SPEED
+    assert connected.post("/api/write", json={"name": "speed", "value": 1e6}).status_code == HTTP_UNPROCESSABLE
+    assert connected.post("/api/write", json={"name": "speed", "value": 1.5}).status_code == HTTP_UNPROCESSABLE
+    assert connected.post("/api/write", json={"name": "buf", "value": 1}).status_code == HTTP_UNPROCESSABLE
+    assert connected.post("/api/read", json={"name": "nope"}).status_code == HTTP_NOT_FOUND
+
+
+def test_not_connected_is_a_conflict(client):
+    """Target actions without a connection give 409."""
+    assert client.post("/api/read", json={"name": "speed"}).status_code == HTTP_CONFLICT
+    assert client.post("/api/scope/start", json={}).status_code == HTTP_CONFLICT
+
+
+def test_watch_list_and_events(connected):
+    """Watch items are polled and published over the WebSocket, with scaling."""
+    connected.post("/api/watch/items", json={"name": "speed", "scaling": 2.0, "offset": 1.0})
+    connected.post("/api/watch/items", json={"name": "buf"})
+    connected.patch("/api/watch/items", json={"name": "buf", "live": False})
+    with connected.websocket_connect("/ws") as ws:
+        topics = {}
+        for _ in range(30):
+            message = json.loads(ws.receive_text())
+            topics.setdefault(message["topic"], message["data"])
+            if "watch" in topics:
+                break
+    assert [i["name"] for i in topics["watch_list"]["items"]] == ["speed", "buf"]
+    row = topics["watch"]["values"][0]
+    assert row["raw"] == SPEED and row["value"] == SPEED * 2 + 1
+    assert connected.post("/api/watch/read").json()["values"][1]["raw"] == [1, 2, 3, 4]
+    connected.delete("/api/watch/items", params={"name": "speed"})
+    assert [i["name"] for i in connected.get("/api/watch").json()["items"]] == ["buf"]
+
+
+def test_scope_single_capture(connected, core):
+    """A single capture is configured on the target and published with its time axis."""
+    connected.put("/api/settings", json={"update_frequency_hz": UPDATE_HZ})
+    config = {"channels": [{"name": "speed"}, {"name": "gain", "gain": 2.0}], "sample_time": SAMPLE_FACTOR,
+              "trigger": {"enabled": True, "channel": "speed", "level": 10, "edge": "falling",
+                          "delay": TRIGGER_DELAY}}
+    assert connected.put("/api/scope/config", json=config).status_code == HTTP_OK
+    connected.post("/api/scope/start", json={"single": True})
+    assert wait_for(lambda: core.scope.last is not None and core.scope.state == "idle")
+    last = core.scope.last
+    fake = core.device.x2cscope
+    assert fake.scope_channels == ["speed", "gain"] and fake.sample_time == SAMPLE_FACTOR
+    assert fake.trigger.trigger_edge == 0 and fake.trigger.trigger_delay == TRIGGER_DELAY
+    assert last["samples"] == CAPTURE_SAMPLES and last["dt"] == pytest.approx(SAMPLE_FACTOR / UPDATE_HZ)
+    assert last["t0"] == pytest.approx(-TRIGGER_DELAY * SAMPLE_FACTOR / UPDATE_HZ)
+    assert last["channels"]["gain"][5] == 2 * last["channels"]["speed"][5]
+
+
+def test_scope_continuous_and_stop(connected, core):
+    """Continuous captures repeat until stopped."""
+    connected.put("/api/scope/config", json={"channels": [{"name": "speed"}]})
+    connected.post("/api/scope/start", json={"single": False})
+    assert wait_for(lambda: core.scope.captures >= SCRIPT_EXIT)
+    assert connected.post("/api/scope/stop").json()["state"] == "idle"
+    count = core.scope.captures
+    time.sleep(0.2)
+    assert core.scope.captures == count
+
+
+def test_scope_config_rejects_more_than_eight_channels(connected):
+    """At most eight channels."""
+    config = {"channels": [{"name": "speed"}] * 9}
+    assert connected.put("/api/scope/config", json=config).status_code == HTTP_UNPROCESSABLE
+
+
+def test_stream_binary_messages_and_export(connected, core, tmp_path):
+    """The stream samples arrive as binary messages and can be exported."""
+    with connected.websocket_connect("/ws") as ws:
+        ws.send_text(json.dumps({"type": "subscribe", "topics": ["stream"]}))
+        time.sleep(0.1)
+        r = connected.post("/api/stream/start", json={"channels": [{"name": "speed"}, {"name": "gain"}]})
+        assert r.status_code == HTTP_OK and r.json()["running"]
+        message = None
+        for _ in range(50):
+            data = ws.receive()
+            if data.get("bytes"):
+                message = decode_stream_message(data["bytes"])
+                break
+    assert message and len(message["channels"]) == len(["speed", "gain"])
+    assert len(message["time"]) == len(message["channels"][0]) > 0
+    connected.post("/api/stream/stop")
+    assert core.stream.samples > 0
+    out = tmp_path / "rec.csv"
+    assert connected.post("/api/stream/export", json={"path": str(out)}).json()["samples"] > 0
+    assert out.read_text().startswith("time_s,speed,gain")
+
+
+def test_stream_needs_streaming_firmware(client, core, elf_file):
+    """Old firmware: starting a stream is refused."""
+    core.device._factory = lambda **kw: FakeX2CScope(streaming=False, **kw)  # noqa: SLF001
+    client.post("/api/connect", json={"elf_file": elf_file})
+    assert client.get("/api/status").json()["streaming"] is False
+    assert client.post("/api/stream/start", json={"channels": [{"name": "speed"}]}).status_code == HTTP_CONFLICT
+
+
+def test_script_runs_with_injected_x2cscope(connected, core, tmp_path):
+    """Scripts get the live instance and their print() output is published."""
+    script = tmp_path / "s.py"
+    source = ("v = x2cscope.get_variable('speed')\nprint('speed', v.get_value())\n"
+              "print('owns', globals().get('x2cscope') is None, stop_requested())\n")
+    outputs = []
+    core.bus.subscribe(lambda t, p: outputs.append(p["text"]) if t == "script_output" else None)
+    assert connected.post("/api/script/run", json={"path": str(script), "source": source}).status_code == HTTP_OK
+    assert core.scripts.wait(WAIT_S)
+    text = "".join(outputs)
+    assert "speed 100" in text and "owns False False" in text and "exit code 0" in text
+    assert script.read_text() == source
+
+
+def test_script_stop_and_errors(connected, core, tmp_path):
+    """Stop sets stop_requested(); exceptions and sys.exit() give the exit code."""
+    loop = tmp_path / "loop.py"
+    loop.write_text("import time\nwhile not stop_requested():\n    time.sleep(0.01)\nraise SystemExit(3)\n")
+    connected.post("/api/script/run", json={"path": str(loop)})
+    assert wait_for(lambda: core.scripts.running)
+    connected.post("/api/script/stop")
+    assert core.scripts.wait(WAIT_S) and core.scripts.exit_code == SCRIPT_EXIT
+    bad = tmp_path / "bad.py"
+    bad.write_text("1/0\n")
+    connected.post("/api/script/run", json={"path": str(bad)})
+    assert core.scripts.wait(WAIT_S) and core.scripts.exit_code == 1
+
+
+def test_files_browser_and_upload(client, tmp_path):
+    """The file browser lists only the shared folders; uploads land in the upload folder."""
+    (tmp_path / "a.elf").write_bytes(b"x")
+    (tmp_path / "b.txt").write_text("x")
+    roots = client.get("/api/files").json()["entries"]
+    assert [e["path"] for e in roots] == [str(tmp_path.resolve())]
+    listing = client.get("/api/files", params={"path": str(tmp_path), "kind": "elf"}).json()
+    names = [e["name"] for e in listing["entries"]]
+    assert "a.elf" in names and "b.txt" not in names
+    assert client.get("/api/files", params={"path": str(tmp_path.parent)}).status_code == HTTP_FORBIDDEN
+    r = client.post("/api/files/upload", params={"filename": "../../evil.elf"}, content=b"data")
+    path = r.json()["path"]
+    assert os.path.basename(path) == "evil.elf" and str(tmp_path.resolve()) in path
+    assert client.post("/api/files/dialog", json={"mode": "open"}).status_code == HTTP_CONFLICT
+
+
+def test_session_save_open_relative_paths(connected, core, tmp_path, elf_file):
+    """Sessions store relative paths, so a moved project folder still works."""
+    connected.post("/api/watch/items", json={"name": "speed", "unit": "rpm"})
+    connected.put("/api/scope/config", json={"channels": [{"name": "gain"}]})
+    project = tmp_path / "project"
+    project.mkdir()
+    moved_elf = project / "firmware.elf"
+    os.replace(elf_file, moved_elf)
+    core.device.params.elf_file = str(moved_elf)
+    path = connected.post("/api/session/save", json={"path": str(project / "bench")}).json()["path"]
+    assert path.endswith(".x2cs.json")
+    stored = json.loads(open(path, encoding="utf-8").read())
+    assert stored["connection"]["elf_file_relative"] == "firmware.elf"
+    moved = tmp_path / "moved"
+    os.replace(project, moved)
+    result = connected.post("/api/session/open", json={"path": str(moved / "bench.x2cs.json")}).json()
+    assert result["missing"] == []
+    assert result["session"]["connection"]["elf_file"] == str(moved / "firmware.elf")
+    assert result["session"]["watch"]["items"][0]["unit"] == "rpm"
+    assert result["session"]["scope"]["channels"][0]["name"] == "gain"
+    recent = connected.get("/api/session").json()["recent"]
+    assert recent[0]["path"] == str(moved / "bench.x2cs.json")
+
+
+def test_session_reports_missing_files(client, tmp_path):
+    """A session whose variable file is gone lists the paths that were tried."""
+    path = tmp_path / "lost.x2cs.json"
+    path.write_text(json.dumps({"format": "pyx2cscope-session", "version": 1,
+                                "connection": {"elf_file": str(tmp_path / "gone.elf"),
+                                               "elf_file_relative": "gone.elf"}}))
+    result = client.post("/api/session/open", json={"path": str(path), "connect": True}).json()
+    assert result["missing"][0]["key"] == "elf_file" and not result["status"]["connected"]
+
+
+def test_dashboard_arm_limits_ramp_restore(connected, core):
+    """Writes need arming, respect limits, ramp, and Restore writes the original values back."""
+    widget = connected.post("/api/dashboard/widgets", json={"name": "speed", "minimum": 0, "maximum": 500,
+                                                            "ramp_rate": RAMP_RATE}).json()
+    write = {"id": widget["id"], "value": NEW_SPEED}
+    assert connected.post("/api/dashboard/write", json=write).status_code == HTTP_CONFLICT
+    connected.post("/api/dashboard/arm")
+    assert connected.post("/api/dashboard/write", json={**write, "value": 600}).status_code == HTTP_UNPROCESSABLE
+    assert connected.post("/api/dashboard/write", json=write).json()["ramp"] is True
+    fake = core.device.x2cscope
+    assert wait_for(lambda: fake.memory["speed"] == NEW_SPEED)
+    assert len(fake.writes) > 1 and fake.writes[0][1] < NEW_SPEED   # intermediate values
+    state = connected.post("/api/dashboard/restore").json()
+    assert state["restored"] == ["speed"] and state["armed"] is False
+    assert fake.memory["speed"] == SPEED
+
+
+def test_reload_after_rebuild(connected, core, elf_file):
+    """A changed variable file is reported and can be reloaded without disconnecting."""
+    stat = os.stat(elf_file)
+    os.utime(elf_file, (stat.st_atime, stat.st_mtime + 10))
+    assert connected.get("/api/status").json()["elf_changed"] is True
+    assert connected.post("/api/reload").json()["elf_changed"] is False
+    assert core.device.connected
