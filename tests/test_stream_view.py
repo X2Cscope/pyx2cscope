@@ -288,3 +288,25 @@ def test_main_window_has_stream_tab(qt_app):
     assert titles.index("Stream") == titles.index("Data Views") + 1
     assert "stream_view" in window._build_config()
     window.close()
+
+
+def test_stream_tab_enabled_only_with_streaming_firmware(qt_app):
+    """The Stream tab is disabled without connection and with firmware that cannot stream."""
+    from pyx2cscope.gui.qt.main_window import MainWindow
+
+    window = MainWindow()
+    index = window._tab_widget.indexOf(window._stream_view_tab)
+    assert not window._tab_widget.isTabEnabled(index)
+    scope = MagicMock()
+    window._app_state._x2cscope = scope
+    scope.supports_streaming.return_value = False
+    window._update_stream_tab(True)
+    assert not window._tab_widget.isTabEnabled(index)
+    assert "does not support" in window._tab_widget.tabToolTip(index)
+    scope.supports_streaming.return_value = True
+    window._update_stream_tab(True)
+    assert window._tab_widget.isTabEnabled(index)
+    window._tab_widget.setCurrentIndex(index)
+    window._update_stream_tab(False)
+    assert not window._tab_widget.isTabEnabled(index) and window._tab_widget.currentIndex() == 0
+    window.close()

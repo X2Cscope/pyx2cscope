@@ -237,6 +237,7 @@ class MainWindow(QMainWindow):
         # Stream: continuous scope streaming (firmware with X2Cscope_EnableStreaming())
         self._stream_view_tab = StreamViewTab(self._app_state, self)
         self._tab_widget.addTab(self._stream_view_tab, "Stream")
+        self._update_stream_tab(False)
 
         # Tab 3: Scripting
         self._tab_widget.addTab(self._scripting_tab, "Scripting")
@@ -451,12 +452,29 @@ class MainWindow(QMainWindow):
         self._scope_view_tab.on_connection_changed(connected)
         self._watch_view_tab.on_connection_changed(connected)
         self._stream_view_tab.on_connection_changed(connected)
+        self._update_stream_tab(connected)
         self._scripting_tab.on_connection_changed(connected)
 
         if connected:
             self._update_device_info()
         else:
             self._clear_device_info()
+
+    def _update_stream_tab(self, connected: bool):
+        """Enable the Stream tab only while connected to firmware with scope streaming."""
+        x2cscope = self._app_state.x2cscope if connected else None
+        supported = bool(x2cscope and x2cscope.supports_streaming())
+        index = self._tab_widget.indexOf(self._stream_view_tab)
+        if not supported and self._tab_widget.currentIndex() == index:
+            self._tab_widget.setCurrentIndex(0)
+        self._tab_widget.setTabEnabled(index, supported)
+        if supported:
+            tip = "Continuous scope streaming"
+        elif connected:
+            tip = "The firmware does not support scope streaming (X2Cscope library without X2Cscope_EnableStreaming())"
+        else:
+            tip = "Connect to firmware with scope streaming to use this tab"
+        self._tab_widget.setTabToolTip(index, tip)
 
     def _on_variable_list_updated(self, variables: list):
         """Handle variable list update."""
