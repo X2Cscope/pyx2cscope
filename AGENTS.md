@@ -218,8 +218,9 @@ Firmware built with `X2Cscope_EnableStreaming()` streams the scope channels with
 (`supports_streaming()` is True). Prefer it over repeated triggered captures when the script needs
 continuous data:
 
-- `start_stream(variables=None, sample_time=1, update_frequency_hz=..., auto_sample_time=True,
-  keep_alive_s=2.0)` after adding the scope channels. Pass `update_frequency_hz`; without it there is
+- `start_stream(variables=None, stream_sample_time=1, update_frequency_hz=...,
+  auto_stream_sample_time=True, keep_alive_s=2.0)` after adding the scope channels.
+  `stream_sample_time` is independent of `set_sample_time()` (triggered captures only). Pass `update_frequency_hz`; without it there is
   no `data.time` and no keep-alive.
 - Call `get_stream_data()` every 50 to 200 ms in the script loop (with the `stop_requested()` check).
   It returns `ticks`, `time`, `channels`, `gaps` (`(index, lost)`) and `stopped`/`stop_reason`.

@@ -15,7 +15,7 @@ from pyx2cscope.x2cscope import X2CScope
 
 CHANNEL_VARS = ["mcApp.motorInputs.measurePot", "mcApp.motorInputs.measureCurrent.Ia_actual"]  # adapt
 UPDATE_FREQUENCY_HZ = 20_000    # call rate of X2Cscope_Update() in the firmware
-SAMPLE_TIME = 10                # stream every 10th update: 2 kHz
+STREAM_SAMPLE_TIME = 10         # stream every 10th update: 2 kHz
 DURATION_S = 5.0
 POLL_S = 0.1
 
@@ -41,8 +41,8 @@ try:
             raise SystemExit(f"Variable '{name}' not found in the ELF file.")
         x2cscope.add_scope_channel(variable)
 
-    stream = x2cscope.start_stream(sample_time=SAMPLE_TIME, update_frequency_hz=UPDATE_FREQUENCY_HZ)
-    print(f"Streaming {len(CHANNEL_VARS)} channels at {UPDATE_FREQUENCY_HZ / SAMPLE_TIME:.0f} Hz "
+    stream = x2cscope.start_stream(stream_sample_time=STREAM_SAMPLE_TIME, update_frequency_hz=UPDATE_FREQUENCY_HZ)
+    print(f"Streaming {len(CHANNEL_VARS)} channels at {UPDATE_FREQUENCY_HZ / STREAM_SAMPLE_TIME:.0f} Hz "
           f"(ring {stream.status.ring_samples} samples)")
     with open(out_file, "w", newline="") as f:
         writer = csv.writer(f)

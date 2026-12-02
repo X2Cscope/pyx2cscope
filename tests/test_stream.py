@@ -287,7 +287,7 @@ def test_start_stream_selects_channels(scope, mocker):
     mocker.patch.object(scope.lnet, "stop_stream", side_effect=fake.stop_stream)
     mocker.patch.object(scope.lnet, "poll_stream", side_effect=fake.poll_stream)
     mocker.patch.object(scope.lnet, "get_stream_frames", side_effect=fake.get_stream_frames)
-    stream = scope.start_stream([variables[0], variables[2]], sample_time=5, ring_samples=20)
+    stream = scope.start_stream([variables[0], variables[2]], stream_sample_time=5, ring_samples=20)
     assert fake.calls[0][:4] == ("start", 0b101, 4, 20)
     assert states == [0] and scope.scope_setup.scope_state == SCOPE_STATE_DEFAULT
     assert [c.name for c in stream.channels] == [names[0], names[2]]

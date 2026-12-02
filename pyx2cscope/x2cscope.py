@@ -495,10 +495,10 @@ class X2CScope:
     def start_stream(
         self,
         variables: Optional[List[Variable]] = None,
-        sample_time: int = 1,
+        stream_sample_time: int = 1,
         update_frequency_hz: Optional[float] = None,
         ring_samples: Optional[int] = None,
-        auto_sample_time: bool = True,
+        auto_stream_sample_time: bool = True,
         keep_alive_s: float = 2.0,
     ) -> ScopeStream:
         """Start streaming scope channels continuously.
@@ -510,10 +510,10 @@ class X2CScope:
 
         Args:
             variables: The scope channels to stream; default all of them.
-            sample_time: Stream every n-th X2Cscope_Update() call (1 = every call), as set_sample_time().
+            stream_sample_time: Stream every n-th X2Cscope_Update() call; independent of set_sample_time().
             update_frequency_hz: Call rate of X2Cscope_Update(); gives StreamData.time and the keep-alive.
             ring_samples: Stream ring size on the device in samples (default: two frames, max 1/4 buffer).
-            auto_sample_time: Let the device double the sample time while samples are lost.
+            auto_stream_sample_time: Let the device double the stream sample time while samples are lost.
             keep_alive_s: Device stops after this many s without a request (needs update_frequency_hz).
 
         Returns:
@@ -549,7 +549,7 @@ class X2CScope:
         stream = ScopeStream(self.lnet, channels, update_frequency_hz, keep_alive_s or None)
         if ring_samples is None:
             ring_samples = default_ring_samples(stream.sample_size, self.lnet.scope_data.data_array_size)
-        stream.start(mask, max(1, sample_time) - 1, ring_samples, auto_sample_time)
+        stream.start(mask, max(1, stream_sample_time) - 1, ring_samples, auto_stream_sample_time)
         self._stream = stream
         return stream
 

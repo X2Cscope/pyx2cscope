@@ -547,7 +547,7 @@ call. Check support with ``x2c_scope.supports_streaming()``.
     x2c_scope.add_scope_channel(x2c_scope.get_variable("motor.idqCmd.q"))
     x2c_scope.add_scope_channel(x2c_scope.get_variable("motor.omegaElectrical"))
 
-    x2c_scope.start_stream(sample_time=10, update_frequency_hz=20_000)   # 2 kHz
+    x2c_scope.start_stream(stream_sample_time=10, update_frequency_hz=20_000)   # 2 kHz
     while running:
         time.sleep(0.1)
         data = x2c_scope.get_stream_data()
@@ -556,10 +556,12 @@ call. Check support with ``x2c_scope.supports_streaming()``.
 
 ``start_stream()`` streams all scope channels (or the ``variables`` given). Its arguments:
 
-* ``sample_time``: stream every n-th call of ``X2Cscope_Update()``, as ``set_sample_time()``.
+* ``stream_sample_time``: stream every n-th call of ``X2Cscope_Update()`` (1 = every call). It is
+  independent of ``set_sample_time()``, which only applies to triggered captures.
 * ``update_frequency_hz``: the call rate of ``X2Cscope_Update()``. Needed for ``data.time`` (seconds) and
   for the keep-alive.
-* ``auto_sample_time`` (default ``True``): the device doubles the sample time while samples are lost.
+* ``auto_stream_sample_time`` (default ``True``): the device doubles the stream sample time while samples
+  are lost.
 * ``keep_alive_s`` (default 2 s): the device stops streaming if the host is silent this long, e.g. after
   the script crashed. The background thread keeps the stream alive.
 * ``ring_samples``: size of the stream buffer on the device. The default fits two stream frames and takes
