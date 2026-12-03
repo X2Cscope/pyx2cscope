@@ -152,7 +152,7 @@
   {:else}
     <div class="card empty">
       <Icon name="eye" size={compact ? 24 : 32} />
-      <div>The watch list is empty. Press <kbd>Ctrl</kbd> <kbd>K</kbd> or <b>Add</b> to search the variables of the firmware.</div>
+      <div>The watch list is empty. Press <b>Add</b> to search the variables of the firmware.</div>
     </div>
   {/if}
 </div>

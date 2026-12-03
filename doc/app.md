@@ -108,8 +108,10 @@ Give it only to people you trust and allow access from other computers only in a
   {ref}`app-remote-access`).
 
 The navigation lists Connect, Workbench, Watch, Scope, Stream and Script; Dashboard and Settings are at
-the bottom. Alt+1 to Alt+6 switch between the first six views. **Ctrl+K** searches the variables of the
-firmware and adds them to the watch list.
+the bottom. Alt+1 to Alt+6 switch between the first six views. **Ctrl+K** (or **Help** in the top bar) opens a search of actions and help topics: go to a view,
+switch dark/light, connect, capture, run the script, open or save a session, and short explanations
+(e.g. writing scaled values, Roll and Stream, old configuration files, access from phones). The
+sun/moon button in the top bar switches between dark and light.
 
 On a phone (narrow screen) the navigation moves to the bottom, the panels are stacked (in the Scope view
 the plot comes first), the watch list is compact and the dashboard shows its tiles in one column.

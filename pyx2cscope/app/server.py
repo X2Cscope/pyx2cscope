@@ -448,8 +448,14 @@ def _routes_scripts(app: FastAPI, core: AppCore):
     @app.get("/api/script/folder", tags=["scripts"])
     def script_folder(folder: str = ""):
         """The Python scripts of a folder (default: the folder of the session's script, else of the variable file)."""
-        base = folder or os.path.dirname(core.script_path or core.device.params.elf_file or "") or os.getcwd()
-        base = core.files.check(base)
+        if not folder:
+            # default: the session's script, else the variable file, else the first shared folder
+            candidates = [os.path.dirname(p) for p in (core.script_path, core.device.params.elf_file) if p]
+            candidates += [str(r) for r in core.files.roots] + [os.getcwd()]
+            folder = next((c for c in candidates if os.path.isdir(c) and core.files.allowed(c)), "")
+            if not folder:
+                return {"folder": "", "files": []}
+        base = core.files.check(folder)
         if not os.path.isdir(base):
             raise NotADirectoryError(base)
         names = sorted((n for n in os.listdir(base) if n.lower().endswith(".py") and not n.startswith(".")),

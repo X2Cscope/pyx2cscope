@@ -1,4 +1,4 @@
-// Variable search dialog (Ctrl+K): any view asks for one or more variables with pickVariables().
+// Variable search dialog: any view asks for one or more variables with pickVariables().
 
 export interface PickedVariable {
   name: string;

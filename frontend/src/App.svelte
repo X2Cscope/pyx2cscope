@@ -1,13 +1,13 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import CommandPalette, { type Command } from "./components/CommandPalette.svelte";
   import FileBrowser from "./components/FileBrowser.svelte";
   import Icon from "./components/Icon.svelte";
   import Toasts from "./components/Toasts.svelte";
   import VariablePicker from "./components/VariablePicker.svelte";
   import { api, errorText } from "./lib/api";
-  import { basename } from "./lib/files.svelte";
-  import { pickVariables } from "./lib/picker.svelte";
-  import { app, startApp, toast } from "./lib/state.svelte";
+  import { basename, dirname, pickFile } from "./lib/files.svelte";
+  import { app, applyTheme, startApp, theme, toast } from "./lib/state.svelte";
   import ConnectView from "./views/ConnectView.svelte";
   import ScopeView from "./views/ScopeView.svelte";
   import ScriptView from "./views/ScriptView.svelte";
@@ -37,24 +37,82 @@
   function keydown(event: KeyboardEvent) {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
       event.preventDefault();
-      addToWatch();
+      paletteOpen = !paletteOpen;
     } else if (event.altKey && /^[1-6]$/.test(event.key)) {
       event.preventDefault();
       view = views[Number(event.key) - 1].id;
     }
   }
 
-  async function addToWatch() {
-    const picked = await pickVariables({ title: "Add to watch", multiple: true });
-    for (const p of picked) {
-      try {
-        await api.post("/api/watch/items", { name: p.name, sfr: p.sfr });
-      } catch (e) {
-        toast(errorText(e), "error");
-      }
-    }
-    if (picked.length) view = "watch";
+  let paletteOpen = $state(false);
+  let currentTheme = $state(theme());
+
+  function toggleTheme() {
+    currentTheme = currentTheme === "dark" ? "light" : "dark";
+    applyTheme(currentTheme);
   }
+
+  async function call(path: string, body: unknown = {}, done = "") {
+    try {
+      await api.post(path, body);
+      if (done) toast(done, "success");
+    } catch (e) {
+      toast(errorText(e), "error");
+    }
+  }
+
+  async function openSession() {
+    const path = await pickFile("open", "session", { title: "Open a session or a configuration file" });
+    if (path) await call("/api/session/open", { path, connect: false }, `Opened ${basename(path)}`);
+  }
+
+  async function saveSession() {
+    let path = app.session?.path ?? null;
+    if (!path) {
+      path = await pickFile("save", "session", { title: "Save session", filename: "session.x2cs.json",
+        directory: dirname(app.status?.params.elf_file ?? "") });
+      if (!path) return;
+    }
+    await call("/api/session/save", { path }, "Session saved");
+  }
+
+  const commands = $derived.by<Command[]>(() => {
+    const connected = !!app.status?.connected;
+    const scopeRunning = !!app.scope && app.scope.state !== "idle";
+    const scriptPath = app.script?.path || app.script?.session_script || "";
+    return [
+      ...views.map((v) => ({ id: `view:${v.id}`, title: `Go to ${v.label}`, group: "View" as const, icon: v.icon,
+        keywords: `${v.id} view open show alt+${v.key}`, run: () => (view = v.id) })),
+      { id: "view:settings", title: "Go to Settings", group: "View", icon: "gear", keywords: "settings password remote qr call rate",
+        run: () => (view = "settings") },
+      { id: "theme", title: currentTheme === "dark" ? "Switch to light mode" : "Switch to dark mode", group: "Action",
+        icon: currentTheme === "dark" ? "sun" : "moon", keywords: "theme dark light mode colour color", run: toggleTheme },
+      { id: "connect", title: "Connect", group: "Action", icon: "plug", keywords: "connect target", enabled: !connected
+        && !!app.status?.params.elf_file, run: () => call("/api/connect", app.status?.params, "Connected") },
+      { id: "disconnect", title: "Disconnect", group: "Action", icon: "x", keywords: "disconnect close", enabled: connected,
+        run: () => call("/api/disconnect") },
+      { id: "reload", title: "Reload the variable file", group: "Action", icon: "refresh", keywords: "reload elf rebuild",
+        enabled: connected, run: reload },
+      { id: "single", title: "Scope: single capture", group: "Action", icon: "single", keywords: "scope capture single shot",
+        enabled: connected && !scopeRunning && !!app.scope?.config.channels.length,
+        run: () => call("/api/scope/start", { single: true }) },
+      { id: "scope-run", title: scopeRunning ? "Scope: stop" : "Scope: run continuously", group: "Action",
+        icon: scopeRunning ? "stop" : "play", keywords: "scope capture run stop continuous",
+        enabled: connected && !!app.scope?.config.channels.length,
+        run: () => call(scopeRunning ? "/api/scope/stop" : "/api/scope/start", { single: false }) },
+      { id: "script", title: app.script?.running ? "Stop the script" : `Run the script ${scriptPath ? basename(scriptPath) : ""}`,
+        group: "Action", icon: app.script?.running ? "stop" : "play", keywords: "script run stop python",
+        enabled: !!app.script?.running || !!scriptPath,
+        run: () => call(app.script?.running ? "/api/script/stop" : "/api/script/run", { path: scriptPath }) },
+      { id: "session-open", title: "Open a session or configuration file…", group: "Action", icon: "folder",
+        keywords: "open session load config json", run: openSession },
+      { id: "session-save", title: "Save the session", group: "Action", icon: "save", keywords: "save session", run: saveSession },
+      { id: "dashboard", title: "Open the dashboard", group: "Action", icon: "external", keywords: "dashboard window",
+        run: openDashboard },
+      { id: "docs", title: "API documentation (/docs)", group: "Help", icon: "external", keywords: "api rest openapi docs",
+        run: () => window.open("/docs", "_blank") },
+    ];
+  });
 
   async function reload() {
     reloading = true;
@@ -139,8 +197,10 @@
         <span class="dot"></span>{deviceText}
       </button>
       {#if status?.connected && status.streaming}<span class="badge" title="The firmware supports scope streaming">streaming ready</span>{/if}
-      <button class="ghost small" onclick={addToWatch} title="Search a variable and add it to the watch list">
-        <Icon name="search" size={14} /> <kbd>Ctrl</kbd><kbd>K</kbd>
+      <button class="ghost small icon" onclick={toggleTheme} title={currentTheme === "dark" ? "Light mode" : "Dark mode"}>
+        <Icon name={currentTheme === "dark" ? "sun" : "moon"} size={15} /></button>
+      <button class="ghost small" onclick={() => (paletteOpen = true)} title="Actions and help (Ctrl+K)">
+        <Icon name="search" size={14} /> Help <kbd>Ctrl</kbd><kbd>K</kbd>
       </button>
     </header>
 
@@ -157,6 +217,7 @@
 </div>
 
 <VariablePicker />
+<CommandPalette bind:open={paletteOpen} {commands} />
 <FileBrowser />
 <Toasts />
 

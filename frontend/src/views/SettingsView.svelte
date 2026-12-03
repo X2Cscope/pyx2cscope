@@ -13,6 +13,12 @@
   let busy = $state(false);
   let qrUrl = $state<string | null>(null);
   let currentTheme = $state(theme());
+  // the top bar can switch the theme too
+  $effect(() => {
+    const observer = new MutationObserver(() => (currentTheme = theme()));
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => observer.disconnect();
+  });
 
   $effect(() => {
     frequency = app.settings.update_frequency_hz;
