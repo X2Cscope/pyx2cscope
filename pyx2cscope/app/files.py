@@ -15,7 +15,7 @@ from pyx2cscope.app.auth import request_is_local
 DialogFunction = Callable[[str, Sequence[str], Optional[str], Optional[str]], Optional[str]]
 FILE_KINDS = {
     "elf": ["ELF/YML/PKL files (*.elf;*.yml;*.yaml;*.pkl)", "All files (*.*)"],
-    "session": ["pyX2Cscope sessions (*.x2cs.json;*.json)", "All files (*.*)"],
+    "session": ["Sessions and configurations of earlier versions (*.x2cs.json;*.json)", "All files (*.*)"],
     "script": ["Python scripts (*.py)", "All files (*.*)"],
     "csv": ["CSV files (*.csv)", "All files (*.*)"],
     "any": ["All files (*.*)"],

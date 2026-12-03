@@ -199,18 +199,45 @@ class AppCore:
         """
         path = self.files.check(path)
         result = sessions.read(path)
-        if self.device.connected:
+        data = result["session"]
+        keep_connection = False
+        if data.get("legacy"):
+            # configuration file of an earlier version: only its sections replace the current ones; without
+            # a variable file or connection in it, the current connection stays
+            current = self.session()
+            new_connection = data.get("connection") or {}
+            keep_connection = not new_connection.get("elf_file") and self.device.connected
+            merged_connection = dict(current["connection"], **new_connection)
+            data = dict(current, **{k: v for k, v in data.items() if k not in ("connection", "legacy")},
+                        connection=merged_connection, name=os.path.basename(path).split(".")[0])
+        if self.device.connected and not keep_connection:
             self.device.disconnect()
-        self.apply_session(result["session"], path)
-        self.recent.add(path, result["session"])
+        self.apply_session(data, None if result["session"].get("legacy") else path)
+        self.recent.add(path, data)
         error = None
-        if connect and not result["missing"]:
+        if keep_connection:
+            self.watch.read_once(only_live=False)
+        elif connect and not result["missing"]:
             try:
                 self.connect(self.device.params.to_dict())
             except Exception as e:  # noqa: BLE001 - the session stays loaded
                 error = str(e) or type(e).__name__
         self.bus.publish("session", self.session_info())
-        return {"session": self.session(), "missing": result["missing"], "status": self.status(), "error": error}
+        return {"session": self.session(), "missing": result["missing"], "status": self.status(), "error": error,
+                "unknown": self.unknown_variables()}
+
+    def unknown_variables(self) -> list:
+        """Return the watch and scope variables that are not in the loaded variable file (empty if not connected)."""
+        if not self.device.connected:
+            return []
+        names = [(i.name, i.sfr) for i in self.watch.items] + [(c.name, c.sfr) for c in self.scope.config.channels]
+        unknown = []
+        for name, sfr in dict.fromkeys(names):
+            try:
+                self.device.variable(name, sfr)
+            except Exception:  # noqa: BLE001 - unknown name or no answer
+                unknown.append(name)
+        return unknown
 
     def save_session(self, path: Optional[str] = None, name: Optional[str] = None) -> str:
         """Save the current session.

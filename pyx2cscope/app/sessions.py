@@ -99,13 +99,20 @@ def read(path: str) -> Dict[str, Any]:
     Returns:
         Dict[str, Any]: ``{"session": ..., "missing": [...]}``.
 
+    Configuration files of earlier pyX2Cscope versions are converted (see :mod:`pyx2cscope.app.legacy`);
+    their session has ``"legacy": True`` and only the sections found in the file.
+
     Raises:
-        ValueError: If the file is not a session.
+        ValueError: If the file is neither a session nor a configuration file of an earlier version.
     """
+    from pyx2cscope.app import legacy
+
     with open(path, encoding="utf-8") as f:
         data = json.load(f)
-    if not isinstance(data, dict) or data.get("format") != SESSION_FORMAT:
-        raise ValueError(f"{path} is not a pyX2Cscope session")
+    if legacy.is_legacy(data) and (not isinstance(data, dict) or data.get("format") != SESSION_FORMAT):
+        data = legacy.convert(data)
+    elif not isinstance(data, dict) or data.get("format") != SESSION_FORMAT:
+        raise ValueError(f"{path} is not a pyX2Cscope session or configuration file")
     missing = resolve_paths(data, path)
     return {"session": data, "missing": missing}
 

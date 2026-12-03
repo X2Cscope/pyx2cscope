@@ -85,6 +85,9 @@
       } else {
         toast(`Session ${basename(path)} loaded`, "success");
       }
+      if (result.unknown?.length) {
+        toast(`Not in the variable file: ${result.unknown.join(", ")}`, "error");
+      }
     } catch (e) {
       toast(errorText(e), "error");
     } finally {
@@ -93,7 +96,7 @@
   }
 
   async function openSessionFile() {
-    const path = await pickFile("open", "session", { title: "Open session" });
+    const path = await pickFile("open", "session", { title: "Open a session or a configuration file" });
     if (path) await openSession(path, false);
   }
 
@@ -231,11 +234,13 @@
     <div class="row">
       <h2 class="grow">Sessions</h2>
       <button onclick={newSession}><Icon name="file" /> New</button>
-      <button onclick={openSessionFile}><Icon name="folder" /> Open…</button>
+      <button onclick={openSessionFile} title="A session, or a configuration file of an earlier pyX2Cscope version"><Icon name="folder" /> Open…</button>
       <button onclick={() => saveSession(false)}><Icon name="save" /> Save</button>
       <button onclick={() => saveSession(true)}>Save as…</button>
     </div>
-    <div class="dim">A session keeps the variable file, the connection, the watch list, scope, stream, dashboard and script.</div>
+    <div class="dim">A session keeps the variable file, the connection, the watch list, scope, stream, dashboard and script.
+      <b>Open…</b> also reads configuration files of earlier pyX2Cscope versions (e.g. <span class="mono">pyx2cscope_config.json</span>):
+      their watch and scope variables are loaded; without a variable file in it, the connection stays.</div>
     {#if recent.length}
       <table class="grid">
         <thead><tr><th>Session</th><th>Variable file</th><th>Interface</th><th>Last used</th><th></th></tr></thead>
