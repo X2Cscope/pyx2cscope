@@ -2,12 +2,14 @@
   // Dashboard: its own page (/dashboard) on the same backend. Edit mode arranges the tiles on a grid,
   // run mode is fixed and touch-friendly. Writes need Arm; Restore writes the old values back.
   import { onMount } from "svelte";
+  import FileBrowser from "../components/FileBrowser.svelte";
   import Icon from "../components/Icon.svelte";
   import Modal from "../components/Modal.svelte";
   import Toasts from "../components/Toasts.svelte";
   import VariablePicker from "../components/VariablePicker.svelte";
   import { api, errorText } from "../lib/api";
   import { describe } from "../lib/describe.svelte";
+  import { basename, dirname, pickFile } from "../lib/files.svelte";
   import { pickVariables } from "../lib/picker.svelte";
   import { app, applyTheme, onEvent, startApp, theme, toast, valueKey } from "../lib/state.svelte";
   import type { Widget } from "../lib/types";
@@ -122,6 +124,36 @@
     }
   }
 
+  let dashboardFile = $state(localStorage.getItem("pyx2cscope-dashboard-file") ?? "");
+
+  async function openDashboard() {
+    const path = await pickFile("open", "dashboard", { title: "Open a dashboard", directory: dirname(dashboardFile) });
+    if (!path) return;
+    try {
+      await api.post("/api/dashboard/open", { path });
+      dashboardFile = path;
+      localStorage.setItem("pyx2cscope-dashboard-file", path);
+      toast(`Dashboard ${basename(path)} loaded`, "success");
+    } catch (e) {
+      toast(errorText(e), "error");
+    }
+  }
+
+  async function saveDashboard() {
+    const name = basename(dashboardFile) || `${app.status?.session_name || "dashboard"}.x2cd.json`;
+    const path = await pickFile("save", "dashboard", { title: "Save the dashboard", filename: name,
+      directory: dirname(dashboardFile || app.status?.params.elf_file || "") });
+    if (!path) return;
+    try {
+      const result = await api.post("/api/dashboard/save", { path });
+      dashboardFile = result.path;
+      localStorage.setItem("pyx2cscope-dashboard-file", result.path);
+      toast(`Saved ${basename(result.path)}`, "success");
+    } catch (e) {
+      toast(errorText(e), "error");
+    }
+  }
+
   function toggleTheme() {
     currentTheme = currentTheme === "dark" ? "light" : "dark";
     applyTheme(currentTheme);
@@ -135,7 +167,7 @@
   }
 
   function pointerdown(event: PointerEvent, widget: Widget, mode: "move" | "resize") {
-    if (!editing) return;
+    if (!editing || app.narrow) return;
     const target = event.target as HTMLElement;
     if (mode === "move" && target.closest("button, input, select")) return;
     drag = { id: widget.id, mode, startX: event.clientX, startY: event.clientY, orig: { ...widget } };
@@ -166,6 +198,8 @@
     saveLayout();
   }
 
+  // on phones: one column, in reading order of the desktop layout
+  const phoneOrder = $derived([...layout].sort((a, b) => a.y - b.y || a.x - b.x));
   const rows = $derived(Math.max(4, ...layout.map((w) => w.y + w.h)));
   const changedCount = $derived(app.dashboard?.changed.length ?? 0);
   const armed = $derived(!!app.dashboard?.armed);
@@ -175,8 +209,7 @@
 
 <div class="page" class:armed>
   <header class="bar row">
-    <svg viewBox="0 0 32 32" width="26" height="26"><rect width="32" height="32" rx="7" fill="#e2231a" />
-      <path d="M4 20c3-9 5-9 8 0s5 9 8 0 5-9 8 0" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" /></svg>
+    <img src="/logo.png" width="32" height="32" alt="pyX2Cscope" />
     <h2>Dashboard</h2>
     <span class="dim">{app.status?.session_name || ""}</span>
     <span class="grow"></span>
@@ -193,20 +226,27 @@
       <button class:on={!editing} onclick={() => (editing = false)}>Run</button>
       <button class:on={editing} onclick={() => (editing = true)}><Icon name="edit" size={14} /> Edit</button>
     </div>
-    {#if editing}<button class="primary" onclick={addWidgets}><Icon name="plus" /> Add</button>{/if}
+    {#if editing}
+      <button class="primary" onclick={addWidgets}><Icon name="plus" /> Add</button>
+      <button onclick={openDashboard} title="Open a dashboard file"><Icon name="folder" /> Open</button>
+      <button onclick={saveDashboard} title="Save the dashboard to a file (the session keeps it as well)"><Icon name="save" /> Save</button>
+    {/if}
     <button class="ghost icon" onclick={toggleTheme} title="Light / dark"><Icon name={currentTheme === "dark" ? "sun" : "moon"} /></button>
   </header>
 
   {#if layout.length}
-    <div class="grid" bind:this={grid} class:editing
-      style:grid-template-columns="repeat({COLUMNS}, 1fr)" style:grid-template-rows="repeat({rows}, {ROW_PX}px)">
-      {#each layout as widget (widget.id)}
+    <div class="grid" bind:this={grid} class:editing={editing && !app.narrow} class:narrow={app.narrow}
+      style:grid-template-columns={app.narrow ? "1fr" : `repeat(${COLUMNS}, 1fr)`}
+      style:grid-template-rows={app.narrow ? null : `repeat(${rows}, ${ROW_PX}px)`}>
+      {#each app.narrow ? phoneOrder : layout as widget (widget.id)}
         <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <div class="cell" style:grid-column="{widget.x + 1} / span {widget.w}" style:grid-row="{widget.y + 1} / span {widget.h}"
+        <div class="cell" style:grid-column={app.narrow ? "1 / -1" : `${widget.x + 1} / span ${widget.w}`}
+          style:grid-row={app.narrow ? null : `${widget.y + 1} / span ${widget.h}`}
+          style:height={app.narrow ? `${Math.max(1, widget.h) * ROW_PX * 0.9}px` : null}
           onpointerdown={(e) => pointerdown(e, widget, "move")}>
           <WidgetTile {widget} {editing} history={history[valueKey(widget.name, widget.sfr)] ?? []}
             onsettings={() => (settings = { ...widget })} onremove={() => removeWidget(widget)} />
-          {#if editing}
+          {#if editing && !app.narrow}
             <!-- svelte-ignore a11y_no_static_element_interactions -->
             <div class="resize" onpointerdown={(e) => pointerdown(e, widget, "resize")}></div>
           {/if}
@@ -249,6 +289,7 @@
 {/if}
 
 <VariablePicker />
+<FileBrowser />
 <Toasts />
 
 <style>
@@ -317,6 +358,34 @@
     border-right: 3px solid var(--text-dim);
     border-bottom: 3px solid var(--text-dim);
     border-radius: 0 0 6px 0;
+  }
+
+  .grid.narrow {
+    padding: 8px;
+    gap: 8px;
+  }
+
+  @media (max-width: 760px) {
+    .bar {
+      height: auto;
+      min-height: 52px;
+      flex-wrap: wrap;
+      padding: 6px 10px;
+      gap: 6px;
+    }
+
+    .bar h2 {
+      font-size: 16px;
+    }
+
+    .arm {
+      min-width: 84px;
+      height: 40px;
+    }
+
+    .form {
+      grid-template-columns: 1fr;
+    }
   }
 
   .form {

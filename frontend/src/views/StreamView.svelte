@@ -410,6 +410,33 @@
     color: var(--warn);
   }
 
+  @media (max-width: 760px) {
+    .layout {
+      padding: 8px;
+      height: auto;
+    }
+
+    .detail {
+      flex: none;
+      height: 50vh;
+    }
+
+    .overview {
+      flex: none;
+      height: 110px;
+    }
+
+    .controls,
+    .status {
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .controls > .dim:not(label) {
+      display: none;
+    }
+  }
+
   :global(.stream-region) {
     position: absolute;
     top: 0;

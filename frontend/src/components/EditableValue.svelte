@@ -22,7 +22,7 @@
   const kind = $derived(description?.kind ?? "int");
   const shown = $derived(typeof raw === "number" ? raw * scaling + offset : raw);
   const range = $derived(description && description.minimum !== null && description.maximum !== null
-    ? `${description.minimum * scaling + offset} â€¦ ${description.maximum * scaling + offset}` : "");
+    ? `${description.minimum * scaling + offset} … ${description.maximum * scaling + offset}` : "");
 
   function showNote(message: string) {
     note = message;

@@ -208,6 +208,16 @@
     color: var(--err);
   }
 
+  @media (max-width: 760px) {
+    .page {
+      padding: 8px;
+    }
+
+    .row {
+      flex-wrap: wrap;
+    }
+  }
+
   .qr {
     align-items: center;
     text-align: center;

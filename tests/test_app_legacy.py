@@ -145,3 +145,21 @@ def test_unknown_variables_are_reported(core, tmp_path):
     config = tmp_path / "old.json"
     config.write_text(json.dumps({"watch_view": [{"variable": "speed"}, {"variable": "gone.var"}]}))
     assert core.open_session(str(config))["unknown"] == ["gone.var"]
+
+
+def test_user_example_file():
+    """The configuration file of a v0.7.x user (tests/data/legacy_config_v07.json)."""
+    from pathlib import Path
+
+    data = json.loads((Path(__file__).parent / "data" / "legacy_config_v07.json").read_text())
+    session = legacy.convert(data)
+    names = [w["name"] for w in session["watch"]["items"]]
+    assert names[0] == "SpeedReference" and len(names) == 8  # noqa: PLR2004
+    kp = next(w for w in session["watch"]["items"] if w["name"] == "pid_speed.Kp")
+    assert (kp["scaling"], kp["offset"], kp["live"]) == (2.0, 100.0, False)  # noqa: PLR2004
+    scope = session["scope"]
+    assert [c["name"] for c in scope["channels"]] == ["motorSpeedRPM", "SpeedReference"]
+    assert scope["trigger"] == {"enabled": True, "channel": "SpeedReference", "level": 600.0, "edge": "rising",
+                                "delay": 50}
+    assert scope["sample_time"] == 30  # noqa: PLR2004
+    assert "settings" not in session        # sampleFreq 20 kHz is the Qt default, not taken over

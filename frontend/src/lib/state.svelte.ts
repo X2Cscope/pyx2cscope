@@ -30,7 +30,11 @@ export const app = $state({
   session: null as SessionInfo | null,
   remote: null as RemoteStatus | null,
   toasts: [] as Toast[],
+  narrow: false,           // phone-sized screen
 });
+
+// The Script view starts with the code hidden; the script bar's Edit opens it
+export const scriptUi = $state({ editorOpen: false, open: "" });
 
 export const valueKey = (name: string, sfr: boolean) => `${sfr ? 1 : 0}:${name}`;
 
@@ -110,7 +114,16 @@ function handle(topic: string, data: any) {
   for (const listener of listeners) listener(topic, data);
 }
 
+export const NARROW_QUERY = "(max-width: 760px)";
+
+function watchNarrow() {
+  const query = window.matchMedia(NARROW_QUERY);
+  app.narrow = query.matches;
+  query.addEventListener("change", (e) => (app.narrow = e.matches));
+}
+
 export async function startApp(topics: string[] | null = null) {
+  watchNarrow();
   app.info = await api.get<AppInfo>("/api/info");
   const ws = topics ? new EventSocket(topics) : socket;
   ws.on(handle);

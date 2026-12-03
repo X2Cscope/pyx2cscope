@@ -102,8 +102,7 @@
 <div class="shell">
   <aside class="nav">
     <div class="logo" title="pyX2Cscope {app.info?.version ?? ''}">
-      <svg viewBox="0 0 32 32" width="30" height="30"><rect width="32" height="32" rx="7" fill="#e2231a" />
-        <path d="M4 20c3-9 5-9 8 0s5 9 8 0 5-9 8 0" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" /></svg>
+      <img src="/logo.png" width="36" height="36" alt="pyX2Cscope" />
     </div>
     {#each views as v (v.id)}
       <button class="navbtn" class:on={view === v.id} onclick={() => (view = v.id)} title="{v.label} (Alt+{v.key})">
@@ -148,7 +147,7 @@
     <section class="views">
       <div class="view" class:hidden={view !== "connect"}><ConnectView /></div>
       <div class="view" class:hidden={view !== "workbench"}><WorkbenchView visible={view === "workbench"} onedit={() => (view = "script")} /></div>
-      <div class="view" class:hidden={view !== "watch"}><WatchView /></div>
+      <div class="view" class:hidden={view !== "watch"}><WatchView compact={app.narrow} /></div>
       <div class="view" class:hidden={view !== "scope"}><ScopeView visible={view === "scope"} /></div>
       <div class="view" class:hidden={view !== "stream"}><StreamView visible={view === "stream"} /></div>
       <div class="view" class:hidden={view !== "script"}><ScriptView /></div>
@@ -270,5 +269,58 @@
   .view.hidden {
     visibility: hidden;
     pointer-events: none;
+  }
+
+  @media (max-width: 760px) {
+    .shell {
+      flex-direction: column-reverse;
+    }
+
+    .nav {
+      width: 100%;
+      height: 60px;
+      flex-direction: row;
+      padding: 2px 4px calc(2px + env(safe-area-inset-bottom));
+      border-right: 0;
+      border-top: 1px solid var(--border);
+      overflow-x: auto;
+      gap: 0;
+    }
+
+    .nav .logo,
+    .nav .grow {
+      display: none;
+    }
+
+    .navbtn {
+      height: 54px;
+      min-width: 58px;
+      width: auto;
+      flex: 1 0 auto;
+      font-size: 10px;
+    }
+
+    .navbtn.on {
+      box-shadow: inset 0 3px 0 var(--accent);
+    }
+
+    .topbar {
+      height: auto;
+      min-height: 44px;
+      padding: 6px 10px;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .topbar .path,
+    .topbar kbd,
+    .banner {
+      font-size: 12px;
+    }
+
+    .topbar .path,
+    .topbar kbd {
+      display: none;
+    }
   }
 </style>

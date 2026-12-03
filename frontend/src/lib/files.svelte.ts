@@ -4,7 +4,7 @@
 import { api, errorText } from "./api";
 import { app, toast } from "./state.svelte";
 
-export type FileKind = "elf" | "session" | "script" | "csv" | "any";
+export type FileKind = "elf" | "session" | "script" | "csv" | "dashboard" | "any";
 
 export const fileDialog = $state({
   open: false,

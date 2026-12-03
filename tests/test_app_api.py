@@ -358,3 +358,27 @@ def test_remote_clients_get_no_native_dialog_in_desktop_mode(tmp_path):
             files.choose("open", "elf")
     finally:
         LOCAL_REQUEST.reset(token)
+
+
+def test_dashboard_save_and_open(connected, core, tmp_path):
+    """A dashboard layout is saved to its own file and loaded again (disarmed)."""
+    connected.post("/api/dashboard/widgets", json={"name": "speed", "maximum": 500, "ramp_rate": 10, "label": "Speed"})
+    path = connected.post("/api/dashboard/save", json={"path": str(tmp_path / "bench")}).json()["path"]
+    assert path.endswith(".x2cd.json")
+    connected.put("/api/dashboard", json={"widgets": []})
+    connected.post("/api/dashboard/arm")
+    state = connected.post("/api/dashboard/open", json={"path": path}).json()
+    assert [w["label"] for w in state["widgets"]] == ["Speed"] and state["armed"] is False
+    other = tmp_path / "x.json"
+    other.write_text("{}")
+    assert connected.post("/api/dashboard/open", json={"path": str(other)}).status_code == HTTP_UNPROCESSABLE
+
+
+def test_script_folder_lists_python_files(connected, core, tmp_path):
+    """The scripts of the session script's folder are listed for the dropdown."""
+    for name in ("b.py", "a.py", "notes.txt"):
+        (tmp_path / name).write_text("print(1)\n")
+    connected.get("/api/script/file", params={"path": str(tmp_path / "b.py")})
+    listing = connected.get("/api/script/folder").json()
+    assert [os.path.basename(f) for f in listing["files"]] == ["a.py", "b.py"]
+    assert connected.get("/api/script/folder", params={"folder": str(tmp_path.parent)}).status_code == HTTP_FORBIDDEN

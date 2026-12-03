@@ -354,6 +354,35 @@
     line-height: 1.4;
   }
 
+  @media (max-width: 760px) {
+    .layout {
+      flex-direction: column;
+      height: auto;
+    }
+
+    .panel {
+      width: 100%;
+      border-right: 0;
+      border-bottom: 1px solid var(--border);
+      overflow: visible;
+    }
+
+    .main {
+      padding: 8px;
+      order: -1;              /* plot first, settings below */
+    }
+
+    .plotcard {
+      flex: none;
+      height: 55vh;
+    }
+
+    .status {
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+  }
+
   .main {
     flex: 1;
     min-width: 0;

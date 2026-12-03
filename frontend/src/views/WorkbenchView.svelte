@@ -87,4 +87,25 @@
   .scope :global(.layout) {
     min-height: 0;
   }
+
+  @media (max-width: 760px) {
+    .bench {
+      min-height: 0;
+      height: auto;
+    }
+
+    .area {
+      display: block;
+    }
+
+    .watch {
+      flex-basis: auto !important;
+      max-height: 45vh;
+      overflow: auto;
+    }
+
+    .divider {
+      display: none;
+    }
+  }
 </style>

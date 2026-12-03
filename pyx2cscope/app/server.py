@@ -40,6 +40,8 @@ HTTP_NOT_FOUND = 404
 HTTP_CONFLICT = 409
 HTTP_UNPROCESSABLE = 422
 MAX_SCRIPT_BYTES = 2 * 1024 * 1024
+DASHBOARD_FORMAT = "pyx2cscope-dashboard"
+DASHBOARD_SUFFIX = ".x2cd.json"
 
 NOT_BUILT_PAGE = """<!doctype html><title>pyX2Cscope</title>
 <body style="font-family:sans-serif;margin:3em">
@@ -443,6 +445,17 @@ def _routes_scripts(app: FastAPI, core: AppCore):
         """Script state and the script of the session."""
         return dict(core.scripts.status(), session_script=core.script_path)
 
+    @app.get("/api/script/folder", tags=["scripts"])
+    def script_folder(folder: str = ""):
+        """The Python scripts of a folder (default: the folder of the session's script, else of the variable file)."""
+        base = folder or os.path.dirname(core.script_path or core.device.params.elf_file or "") or os.getcwd()
+        base = core.files.check(base)
+        if not os.path.isdir(base):
+            raise NotADirectoryError(base)
+        names = sorted((n for n in os.listdir(base) if n.lower().endswith(".py") and not n.startswith(".")),
+                       key=str.lower)
+        return {"folder": base, "files": [os.path.join(base, n) for n in names]}
+
     @app.get("/api/script/template", tags=["scripts"])
     def script_template():
         """The template for a new script."""
@@ -568,6 +581,30 @@ def _routes_dashboard(app: FastAPI, core: AppCore):
         core.dashboard.load(layout)
         return core.dashboard.status()
 
+    @app.post("/api/dashboard/save", tags=["dashboard"])
+    def save_dashboard(req: PathRequest):
+        """Save the layout (widgets, limits, ramps) to a dashboard file (``.x2cd.json``)."""
+        path = req.path if req.path.lower().endswith(".json") else req.path + DASHBOARD_SUFFIX
+        path = core.files.check(path)
+        data = {"format": DASHBOARD_FORMAT, "version": 1, **core.dashboard.to_dict()}
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+        return {"path": path}
+
+    @app.post("/api/dashboard/open", tags=["dashboard"])
+    def open_dashboard(req: PathRequest):
+        """Load a dashboard file (or a session file: its dashboard); disarms first."""
+        path = core.files.check(req.path)
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, dict) and data.get("format") == "pyx2cscope-session":
+            data = data.get("dashboard") or {}
+        elif not isinstance(data, dict) or data.get("format") != DASHBOARD_FORMAT:
+            raise ValueError(f"{path} is not a pyX2Cscope dashboard")
+        core.dashboard.disarm()
+        core.dashboard.load(data)
+        return dict(core.dashboard.status(), path=path)
+
     @app.post("/api/dashboard/widgets", tags=["dashboard"])
     def upsert_widget(widget: Dict[str, Any] = Body(...)):
         """Add a widget, or replace the widget with the same id."""
@@ -684,7 +721,7 @@ def _routes_frontend(app: FastAPI, static_dir: Path):
 
     if (static_dir / "assets").is_dir():
         app.mount("/assets", StaticFiles(directory=static_dir / "assets"), name="assets")
-    for extra in ("favicon.svg", "favicon.ico"):
+    for extra in ("logo.png", "favicon.ico"):
         if (static_dir / extra).is_file():
             app.add_api_route(f"/{extra}", lambda f=extra: FileResponse(static_dir / f), include_in_schema=False)
 

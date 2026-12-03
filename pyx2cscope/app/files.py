@@ -17,6 +17,7 @@ FILE_KINDS = {
     "elf": ["ELF/YML/PKL files (*.elf;*.yml;*.yaml;*.pkl)", "All files (*.*)"],
     "session": ["Sessions and configurations of earlier versions (*.x2cs.json;*.json)", "All files (*.*)"],
     "script": ["Python scripts (*.py)", "All files (*.*)"],
+    "dashboard": ["Dashboards (*.x2cd.json;*.json)", "All files (*.*)"],
     "csv": ["CSV files (*.csv)", "All files (*.*)"],
     "any": ["All files (*.*)"],
 }

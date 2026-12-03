@@ -1,8 +1,9 @@
 <script lang="ts">
   import Icon from "../components/Icon.svelte";
+  import ScriptSelect from "../components/ScriptSelect.svelte";
   import { api, errorText } from "../lib/api";
   import { basename, dirname, pickFile } from "../lib/files.svelte";
-  import { app, toast } from "../lib/state.svelte";
+  import { app, scriptUi, toast } from "../lib/state.svelte";
 
   let path = $state("");
   let source = $state("");
@@ -31,10 +32,10 @@
     }
   }
 
-  async function openFile() {
+  async function select(file: string) {
+    if (file === path) return;
     if (dirty() && !confirm("Discard the unsaved changes?")) return;
-    const file = await pickFile("open", "script", { title: "Open script", directory: dirname(path) });
-    if (file) await load(file);
+    await load(file);
   }
 
   async function newFile() {
@@ -141,10 +142,13 @@
 <div class="layout col">
   <div class="toolbar row">
     <h2>Script</h2>
-    <span class="mono dim path" title={path}>{path ? basename(path) : "unsaved script"}{dirty() ? " •" : ""}</span>
+    <ScriptSelect value={path} onchange={select} disabled={running} />
+    {#if !path && source}<span class="dim">unsaved script</span>{/if}
+    {#if dirty()}<span class="badge warn" title="Changes not saved yet">modified</span>{/if}
+    <button class="small" class:active={scriptUi.editorOpen} onclick={() => (scriptUi.editorOpen = !scriptUi.editorOpen)}
+      title="Show or hide the code"><Icon name="edit" size={14} /> {scriptUi.editorOpen ? "Hide code" : "Edit code"}</button>
     <span class="grow"></span>
-    <button onclick={newFile} disabled={running}><Icon name="file" /> New</button>
-    <button onclick={openFile} disabled={running}><Icon name="folder" /> Open</button>
+    <button onclick={() => { newFile(); scriptUi.editorOpen = true; }} disabled={running}><Icon name="file" /> New</button>
     <button onclick={() => save(false)} title="Ctrl+S"><Icon name="save" /> Save</button>
     <button onclick={() => save(true)}>Save as…</button>
     {#if running}
@@ -157,6 +161,7 @@
     Scripts get <span class="mono">x2cscope</span> (this app's connection, or None) and <span class="mono">stop_requested()</span>;
     they run on the computer that runs pyX2Cscope. {app.status?.connected ? "" : "Not connected: x2cscope is None."}
   </div>
+  {#if scriptUi.editorOpen}
   <div class="editor card">
     <div class="gutter mono" bind:this={gutter}>
       {#each { length: lines } as _, i (i)}<div>{i + 1}</div>{/each}
@@ -165,6 +170,7 @@
       onscroll={() => gutter && editor && (gutter.scrollTop = editor.scrollTop)}
       placeholder="# Python script, e.g.&#10;speed = x2cscope.get_variable('motor.speed')&#10;print(speed.get_value())"></textarea>
   </div>
+  {/if}
   <div class="row">
     <h3 class="grow">Output</h3>
     {#if app.script?.exit_code !== null && app.script?.exit_code !== undefined && !running}
@@ -186,12 +192,24 @@
 
   .toolbar {
     gap: 8px;
+    flex-wrap: wrap;
   }
 
-  .path {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  @media (max-width: 760px) {
+    .layout {
+      padding: 8px;
+      height: auto;
+    }
+
+    .editor {
+      flex: none;
+      height: 50vh;
+    }
+
+    .output {
+      flex: none;
+      height: 40vh;
+    }
   }
 
   .hint {

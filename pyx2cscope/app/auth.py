@@ -41,7 +41,7 @@ SECRET_BYTES = 32
 MIN_PASSWORD_LENGTH = 6
 FAILED_LOGIN_DELAY_S = 1.0
 LOOPBACK_NAMES = ("localhost", "127.0.0.1", "::1", "[::1]")
-PUBLIC_PREFIXES = ("/assets/", "/favicon.svg", "/favicon.ico")
+PUBLIC_PREFIXES = ("/assets/", "/logo.png", "/favicon.ico")
 SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
 HTTP_SEE_OTHER = 303
 HTTP_UNAUTHORIZED = 401
@@ -52,7 +52,7 @@ MAX_LOGIN_BODY = 4096
 
 LOGIN_PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>pyX2Cscope - sign in</title><link rel="icon" href="/favicon.svg">
+<title>pyX2Cscope - sign in</title><link rel="icon" href="/logo.png">
 <style>
 body{{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:#0f1419;
 color:#e6edf3;font:15px system-ui,sans-serif}}
@@ -64,7 +64,7 @@ button{{height:36px;border:0;border-radius:6px;background:#e2231a;color:#fff;fon
 .err{{color:#f85149}}
 </style></head><body>
 <form method="post" action="/login">
-<h1>pyX2Cscope</h1>
+<h1 style="display:flex;align-items:center;gap:10px"><img src="/logo.png" width="40" height="40" alt="">pyX2Cscope</h1>
 <p>{text}</p>
 {error}
 {fields}

@@ -239,6 +239,26 @@
     padding: 6px 0;
   }
 
+  @media (max-width: 760px) {
+    .page {
+      padding: 8px;
+    }
+
+    .toolbar {
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .type {
+      display: none;
+    }
+
+    .name {
+      white-space: normal;
+      word-break: break-all;
+    }
+  }
+
   .element {
     display: flex;
     align-items: center;

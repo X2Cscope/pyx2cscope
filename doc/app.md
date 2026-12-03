@@ -98,9 +98,11 @@ Give it only to people you trust and allow access from other computers only in a
   the lower plot the whole recording. Drag or resize the window in the overview, zoom with the mouse
   wheel, select a range by dragging in the upper plot. **Follow** shows the newest samples. Lost samples
   break the lines. The recording is kept for up to one hour (setting **Keep**) and exported as CSV.
-- **Script**: editor and output. Scripts follow the rules in {doc}`scripting_scripts`: they get
-  `x2cscope` (the app's connection) and `stop_requested()`, and they run on the computer that runs
-  pyX2Cscope. F5 or Ctrl+Enter runs, Ctrl+S saves.
+- **Script**: a dropdown lists the Python scripts in the folder of the current script (or of the
+  variable file); **Other folder…** picks one elsewhere. The code is hidden at first, **Edit code** shows
+  it. Run, Stop and the output are always visible. Scripts follow the rules in {doc}`scripting_scripts`:
+  they get `x2cscope` (the app's connection) and `stop_requested()`, and they run on the computer that
+  runs pyX2Cscope. F5 or Ctrl+Enter runs, Ctrl+S saves.
 - **Settings**: the call rate of `X2Cscope_Update()` (time axis of scope and stream), the theme, the
   password and the access from other computers with the addresses and QR codes (see
   {ref}`app-remote-access`).
@@ -109,12 +111,20 @@ The navigation lists Connect, Workbench, Watch, Scope, Stream and Script; Dashbo
 the bottom. Alt+1 to Alt+6 switch between the first six views. **Ctrl+K** searches the variables of the
 firmware and adds them to the watch list.
 
+On a phone (narrow screen) the navigation moves to the bottom, the panels are stacked (in the Scope view
+the plot comes first), the watch list is compact and the dashboard shows its tiles in one column.
+
 ## Sessions
 
 A session file (`*.x2cs.json`) keeps the variable file, the connection, the watch list, scope and stream
 settings, the dashboard and the script. Each file path is stored absolute and relative to the session
 file, so a project folder that was moved or copied still opens. If the variable file is missing, the app
 shows the paths it tried and lets you locate the file.
+
+**Open…** also reads the configuration files of earlier pyX2Cscope versions (`pyx2cscope_config.json`
+of the Qt and web GUIs, v0.6 and later): their watch and scope variables, trigger and sample factor are
+loaded. If the file has no variable file in it, the current connection stays. Variables that are not in
+the variable file are listed. **Save** then writes a new session file; the old file is not changed.
 
 The app also restores the last state at the next start, and the Connect view lists the recent sessions.
 When the variable file is rebuilt, a banner offers to reload it without disconnecting; watch list,
@@ -127,6 +137,9 @@ to the board shows only the controls, with the same connection.
 
 - **Edit** places tiles on a grid (drag to move, the corner to resize). **Run** fixes the layout and
   is touch-friendly.
+- The session keeps the dashboard. In **Edit**, **Save** writes it to its own file (`*.x2cd.json`) and
+  **Open** loads a dashboard file (or the dashboard of a session file), for example one per test bench.
+  Opening disarms the dashboard.
 - The tile type follows the variable type: switch or LED (bool), buttons (enum), bits (bitfields),
   value with slider (numbers), bar chart (arrays). Gauge, trend and label can be chosen per tile.
   Every tile shows a short trend of the last values.

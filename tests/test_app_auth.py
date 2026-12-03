@@ -67,7 +67,7 @@ def test_remote_client_needs_to_sign_in(core, tmp_path, remote):
         assert c.get("/api/status").status_code == HTTP_UNAUTHORIZED
         page = c.get("/")
         assert page.status_code == HTTP_UNAUTHORIZED and 'name="password"' in page.text
-        assert c.get("/favicon.svg").status_code != HTTP_UNAUTHORIZED     # public
+        assert c.get("/logo.png").status_code != HTTP_UNAUTHORIZED     # public
 
 
 def test_sign_in_with_password(core, tmp_path, remote):

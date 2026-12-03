@@ -335,4 +335,39 @@
       grid-template-columns: 1fr;
     }
   }
+
+  @media (max-width: 760px) {
+    .page {
+      padding: 8px;
+      gap: 10px;
+    }
+
+    .columns {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .row {
+      flex-wrap: wrap;
+    }
+
+    table.grid thead {
+      display: none;
+    }
+
+    table.grid tr {
+      display: block;
+      padding: 6px 0;
+      border-bottom: 1px solid var(--border);
+    }
+
+    table.grid td {
+      display: block;
+      border: 0;
+      padding: 2px 4px;
+    }
+
+    .actions {
+      text-align: left;
+    }
+  }
 </style>
