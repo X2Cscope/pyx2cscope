@@ -11,6 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "qrcode-generator": "^2.0.4",
     "uplot": "^1.6.32"
   },
   "devDependencies": {

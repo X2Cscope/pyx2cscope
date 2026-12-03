@@ -34,7 +34,8 @@ _EPILOG = """\
 examples:
   pyX2Cscope -e my_elf.elf -p AUTO           open the app, connect via auto-detected serial port
   pyX2Cscope -e my_elf.elf -p COM3 -w        serve the app to browsers, connect via COM3
-  pyX2Cscope -w --host 0.0.0.0 -wp 8080      reachable from other devices (they need the access token)
+  pyX2Cscope -w --host 0.0.0.0 -wp 8080      reachable from other devices (they sign in with the password)
+  pyX2Cscope --set-password                  set the password other computers sign in with
   pyX2Cscope --dashboard                     only the dashboard
   pyX2Cscope --install scipy pandas          install packages for scripts (executable only)
   pyX2Cscope --vscode-task ../my_project     add a 'Run pyX2Cscope' task to the VS Code project
@@ -191,13 +192,14 @@ def build_parser() -> argparse.ArgumentParser:
         type=str,
         default="localhost",
         help="Address of the web server, localhost is the default value. "
-        "Use 0.0.0.0 to accept connections from other devices; they need the access token. Use together with -w.",
+        "Use 0.0.0.0 to accept connections from other devices; they sign in with the password. Use together with -w. "
+        "External access can also be switched on in the Settings view while the app runs.",
     )
     parser.add_argument(
-        "--token",
-        metavar="TOKEN",
-        help="Access token other devices must give with --host 0.0.0.0 (default: the PYX2CSCOPE_TOKEN "
-        "environment variable, or a random token kept in the user configuration folder).",
+        "--set-password",
+        action="store_true",
+        help="Ask for the password other computers sign in with, store it and exit "
+        "(the same as in the Settings view of the app).",
     )
     parser.add_argument(
         "--root",
@@ -206,8 +208,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="Folder the built-in file browser shares with browsers (repeat for several). "
         "Default: the home folder and the current folder. Use together with -w.",
     )
-    # --app started the app while it was a preview next to the Qt and web GUIs; accepted, no effect
-    parser.add_argument("--app", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument(
         "-v",
         "--version",
@@ -314,6 +314,10 @@ def main(argv: list | None = None):
 
     logging.root.handlers.clear()
     pyx2cscope.set_logger(level=args.log_level, console=args.log_console)
+    if args.set_password:
+        from pyx2cscope.app import launcher
+
+        raise SystemExit(launcher.set_password_interactive())
     _start_app(args)
 
 
@@ -330,8 +334,7 @@ def _start_app(args: argparse.Namespace):
 
     if args.web:
         launcher.run_server(host=args.host, port=args.web_port, roots=args.root, elf=args.elf,
-                            serial_port=args.port, session=args.session, dashboard=args.dashboard,
-                            token=args.token)
+                            serial_port=args.port, session=args.session, dashboard=args.dashboard)
     else:
         launcher.run_desktop(elf=args.elf, serial_port=args.port, session=args.session, dashboard=args.dashboard)
 

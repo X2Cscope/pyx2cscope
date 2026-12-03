@@ -176,9 +176,21 @@ export interface FileEntry {
   mtime: number;
 }
 
+export interface RemoteStatus {
+  enabled: boolean;
+  port: number;
+  running: boolean;
+  error: string | null;
+  password_set: boolean;
+  main_is_external: boolean;
+  urls: string[];
+  local?: boolean;
+}
+
 export interface AppInfo {
   version: string;
   desktop: boolean;
+  local: boolean;
   roots: string[];
   file_kinds: string[];
 }

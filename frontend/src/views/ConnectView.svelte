@@ -17,7 +17,6 @@
   });
   let ports = $state<{ device: string; description: string }[]>([]);
   let busy = $state(false);
-  let frequency = $state(20000);
   let missing = $state<{ tried: string[]; key: string }[] | null>(null);
   let missingSession = $state("");
   let synced = "";
@@ -30,10 +29,6 @@
     if (key === synced) return;
     synced = key;
     params = { ...p };
-  });
-
-  $effect(() => {
-    frequency = app.settings.update_frequency_hz;
   });
 
   async function refreshPorts() {
@@ -73,14 +68,6 @@
       toast(errorText(e), "error");
     } finally {
       busy = false;
-    }
-  }
-
-  async function saveFrequency() {
-    try {
-      await api.put("/api/settings", { update_frequency_hz: Number(frequency) });
-    } catch (e) {
-      toast(errorText(e), "error");
     }
   }
 
@@ -235,12 +222,8 @@
       {:else}
         <div class="dim">Connect to see the target information.</div>
       {/if}
-      <label class="field">X2Cscope_Update() call rate on the target (Hz) – time axis of scope and stream
-        <div class="row">
-          <input type="number" min="1" bind:value={frequency} onchange={saveFrequency} style="width:150px" />
-          <span class="dim">e.g. the frequency of the control interrupt</span>
-        </div>
-      </label>
+      <div class="dim small">Time axis of scope and stream: {app.settings.update_frequency_hz} Hz call rate of
+        X2Cscope_Update() (Settings).</div>
     </section>
   </div>
 

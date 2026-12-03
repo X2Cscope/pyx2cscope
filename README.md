@@ -35,7 +35,6 @@ pyX2Cscope is split into the library and optional extras. Install only what you 
 | Use the pyX2Cscope app (desktop window or browser, Raspberry Pi) | `pip install "pyx2cscope[app]"` | FastAPI, uvicorn, numpy, pywebview |
 | Run the scripts in `pyx2cscope/examples` or plot in your scripts | `pip install "pyx2cscope[examples]"` | numpy, matplotlib, pandas |
 
-- The former extras `[gui]`, `[qt]` and `[web]` are kept as aliases of `[app]`.
 - Extras can be combined, e.g. `pip install "pyx2cscope[app,examples]"`.
 - Keep the quotes: shells such as zsh or PowerShell would otherwise interpret the brackets.
 - Starting the app without its extra stops with the hint `pip install "pyx2cscope[app]"`.
@@ -58,8 +57,10 @@ To serve the same app to browsers on http://localhost:5000, type:
    pyx2cscope -w
 ```
 
-With `--host 0.0.0.0` other computers can connect; they need the access token the server prints at start
-(see the [app documentation](https://x2cscope.github.io/pyx2cscope/app.html)).
+Other computers and phones can connect after you set a password and switch on
+**Allow access from other computers** in the **Settings** view (it also shows QR codes of the addresses),
+or with `pyx2cscope --set-password` and `-w --host 0.0.0.0` on headless systems. Clients on the same
+computer need no password (see the [app documentation](https://x2cscope.github.io/pyx2cscope/app.html)).
 
 ## Basic scripting
 

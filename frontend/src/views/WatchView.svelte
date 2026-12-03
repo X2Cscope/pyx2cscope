@@ -1,14 +1,17 @@
 <script lang="ts">
+  import EditableValue from "../components/EditableValue.svelte";
   import Icon from "../components/Icon.svelte";
-  import ValueEditor from "../components/ValueEditor.svelte";
   import { api, errorText } from "../lib/api";
   import { describe, enumName } from "../lib/describe.svelte";
   import { pickVariables } from "../lib/picker.svelte";
   import { app, formatValue, toast, valueKey } from "../lib/state.svelte";
   import type { WatchItem } from "../lib/types";
 
+  let { compact = false }: { compact?: boolean } = $props();
+
   const PERIODS = [0.05, 0.1, 0.25, 0.5, 1, 2, 5];
   let expanded = $state<Record<string, boolean>>({});
+  let details = $state(false);
 
   async function add() {
     const picked = await pickVariables({ title: "Add to watch", multiple: true });
@@ -33,10 +36,6 @@
     await api.del("/api/watch/items", { name: item.name, sfr: item.sfr }).catch((e) => toast(errorText(e), "error"));
   }
 
-  async function clearAll() {
-    await api.put("/api/watch", { items: [], period_s: app.watchList.period_s });
-  }
-
   async function readNow() {
     try {
       await api.post("/api/watch/read");
@@ -57,46 +56,50 @@
     await api.put("/api/watch", { ...app.watchList, items });
   }
 
-  function display(item: WatchItem) {
+  function rawText(item: WatchItem) {
     const row = app.watchValues[valueKey(item.name, item.sfr)];
-    if (!row) return { value: "–", raw: "–", error: null as string | null };
+    if (!row || row.raw === null || row.raw === undefined) return "–";
     const d = describe(item.name, item.sfr);
     const label = enumName(d, row.raw);
-    return {
-      value: label ? `${label}` : formatValue(row.value),
-      raw: typeof row.raw === "number" && d?.integer && !Array.isArray(row.raw)
-        ? `${row.raw} (0x${(row.raw >>> 0).toString(16).toUpperCase()})` : formatValue(row.raw),
-      error: row.error,
-    };
+    if (label) return `${label} (${row.raw})`;
+    if (typeof row.raw === "number" && d?.integer) return `${row.raw} (0x${(row.raw >>> 0).toString(16).toUpperCase()})`;
+    return formatValue(row.raw);
   }
+
+  const connected = $derived(!!app.status?.connected);
+  const showDetails = $derived(!compact || details);
 </script>
 
-<div class="page">
+<div class="page" class:compact>
   <div class="toolbar row">
-    <h2>Watch</h2>
-    <span class="dim">{app.watchList.items.length} variables</span>
+    {#if compact}<h3>Watch</h3>{:else}<h2>Watch</h2>{/if}
+    <span class="dim small">{app.watchList.items.length} variables{connected ? " · click a value to write it" : ""}</span>
     <span class="grow"></span>
-    <label class="row dim small">Update every
+    {#if compact}
+      <button class="small" class:active={details} onclick={() => (details = !details)} title="Raw value, unit, scaling, offset">Details</button>
+    {/if}
+    <label class="row dim small">every
       <select value={app.watchList.period_s} onchange={(e) => setPeriod(Number(e.currentTarget.value))}>
         {#each PERIODS as p (p)}<option value={p}>{p < 1 ? `${p * 1000} ms` : `${p} s`}</option>{/each}
       </select>
     </label>
-    <button onclick={readNow} disabled={!app.status?.connected} title="Read every variable now, also the ones not live"><Icon name="refresh" /> Read all</button>
-    <button class="primary" onclick={add}><Icon name="plus" /> Add <kbd>Ctrl</kbd><kbd>K</kbd></button>
+    <button class:small={compact} onclick={readNow} disabled={!connected} title="Read every variable now, also the ones not live"><Icon name="refresh" size={14} /> Read</button>
+    <button class="primary" class:small={compact} onclick={add}><Icon name="plus" size={14} /> Add</button>
   </div>
 
   {#if app.watchList.items.length}
     <div class="card table">
       <table class="grid">
         <thead>
-          <tr><th style="width:44px">Live</th><th>Name</th><th>Value</th><th>Raw</th><th>Unit</th><th style="width:90px">Scaling</th>
-            <th style="width:90px">Offset</th><th>Write (raw)</th><th style="width:96px"></th></tr>
+          <tr><th style="width:44px">Live</th><th>Name</th><th>Value</th>
+            {#if showDetails}<th>Raw</th><th>Unit</th><th style="width:90px">Scaling</th><th style="width:90px">Offset</th>{/if}
+            <th style="width:96px"></th></tr>
         </thead>
         <tbody>
           {#each app.watchList.items as item, i (valueKey(item.name, item.sfr))}
             {@const d = describe(item.name, item.sfr)}
-            {@const shown = display(item)}
             {@const key = valueKey(item.name, item.sfr)}
+            {@const row = app.watchValues[key]}
             <tr>
               <td><label class="switch"><input type="checkbox" checked={item.live} onchange={(e) => update(item, { live: e.currentTarget.checked })} /><span></span></label></td>
               <td class="mono name">
@@ -106,18 +109,22 @@
                 {/if}
                 {item.name}
                 {#if item.sfr}<span class="badge tag">SFR</span>{/if}
-                {#if d}<span class="dim type">{d.type}{d.bit_size ? ` : ${d.bit_size}` : ""}{d.array_size ? `[${d.array_size}]` : ""}</span>{/if}
+                {#if d && !compact}<span class="dim type">{d.type}{d.bit_size ? ` : ${d.bit_size}` : ""}{d.array_size ? `[${d.array_size}]` : ""}</span>{/if}
               </td>
-              <td class="mono value" class:err={!!shown.error} title={shown.error ?? ""}>{shown.error ? shown.error : shown.value}</td>
-              <td class="mono dim nowrap">{d?.kind === "array" ? "" : shown.raw}</td>
-              <td><input class="cell" value={item.unit} onchange={(e) => update(item, { unit: e.currentTarget.value })} placeholder="–" /></td>
-              <td><input class="cell" type="number" step="any" value={item.scaling} onchange={(e) => update(item, { scaling: Number(e.currentTarget.value) })} /></td>
-              <td><input class="cell" type="number" step="any" value={item.offset} onchange={(e) => update(item, { offset: Number(e.currentTarget.value) })} /></td>
               <td>
-                {#if app.status?.connected}
-                  <ValueEditor name={item.name} sfr={item.sfr} current={app.watchValues[key]?.raw} description={d} onwritten={readNow} />
+                {#if d?.kind === "array"}
+                  <span class="mono dim">{Array.isArray(row?.raw) ? `${row.raw.length} elements` : "–"}</span>
+                {:else}
+                  <EditableValue name={item.name} sfr={item.sfr} raw={row?.raw} description={d} scaling={item.scaling}
+                    offset={item.offset} unit={item.unit} error={row?.error ?? null} editable={connected} />
                 {/if}
               </td>
+              {#if showDetails}
+                <td class="mono dim nowrap">{d?.kind === "array" ? "" : rawText(item)}</td>
+                <td><input class="cell" value={item.unit} onchange={(e) => update(item, { unit: e.currentTarget.value })} placeholder="–" /></td>
+                <td><input class="cell" type="number" step="any" value={item.scaling} onchange={(e) => update(item, { scaling: Number(e.currentTarget.value) })} /></td>
+                <td><input class="cell" type="number" step="any" value={item.offset} onchange={(e) => update(item, { offset: Number(e.currentTarget.value) })} /></td>
+              {/if}
               <td class="actions">
                 <button class="ghost small icon" onclick={() => move(i, -1)} title="Up"><Icon name="up" size={13} /></button>
                 <button class="ghost small icon" onclick={() => move(i, 1)} title="Down"><Icon name="down" size={13} /></button>
@@ -125,14 +132,14 @@
               </td>
             </tr>
             {#if d?.kind === "array" && expanded[key]}
-              {@const values = app.watchValues[key]?.raw}
-              <tr class="elements"><td></td><td colspan="8">
+              <tr class="elements"><td></td><td colspan={showDetails ? 7 : 3}>
                 <div class="elements-grid">
-                  {#each Array.isArray(values) ? values : [] as v, index (index)}
+                  {#each Array.isArray(row?.raw) ? row.raw : [] as v, index (index)}
                     <div class="element">
                       <span class="dim mono">[{index}]</span>
-                      <span class="mono">{formatValue(v)}</span>
-                      <ValueEditor name={`${item.name}[${index}]`} sfr={item.sfr} current={v} description={{ ...d, kind: d.integer ? "int" : "float", array_size: 0 }} onwritten={readNow} />
+                      <EditableValue name={`${item.name}[${index}]`} sfr={item.sfr} raw={v}
+                        description={{ ...d, kind: d.integer ? "int" : "float", array_size: 0 }} scaling={item.scaling}
+                        offset={item.offset} editable={connected} />
                     </div>
                   {/each}
                 </div>
@@ -144,10 +151,8 @@
     </div>
   {:else}
     <div class="card empty">
-      <Icon name="eye" size={32} />
-      <div>The watch list is empty.</div>
-      <div>Press <kbd>Ctrl</kbd> <kbd>K</kbd> or <b>Add</b> to search the variables of the firmware.</div>
-      <button class="primary" onclick={add}><Icon name="plus" /> Add variables</button>
+      <Icon name="eye" size={compact ? 24 : 32} />
+      <div>The watch list is empty. Press <kbd>Ctrl</kbd> <kbd>K</kbd> or <b>Add</b> to search the variables of the firmware.</div>
     </div>
   {/if}
 </div>
@@ -158,6 +163,22 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
+  }
+
+  .page.compact {
+    padding: 10px 12px;
+    gap: 8px;
+    height: 100%;
+    min-height: 0;
+  }
+
+  .compact .table {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .compact .empty {
+    padding: 16px;
   }
 
   .toolbar {
@@ -188,17 +209,6 @@
     margin-left: 6px;
   }
 
-  .value {
-    font-size: 14px;
-    font-weight: 600;
-    min-width: 110px;
-  }
-
-  .value.err {
-    color: var(--err);
-    font-weight: 400;
-  }
-
   .cell {
     width: 100%;
     height: 26px;
@@ -224,18 +234,14 @@
 
   .elements-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-    gap: 6px 18px;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 4px 18px;
     padding: 6px 0;
   }
 
   .element {
     display: flex;
     align-items: center;
-    gap: 10px;
-  }
-
-  .element > .mono:nth-child(2) {
-    min-width: 70px;
+    gap: 8px;
   }
 </style>

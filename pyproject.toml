@@ -32,10 +32,6 @@ app = [
   "numpy>=1.26.0,<3.0.0",
   "pywebview>=5.0,<7.0",
 ]
-# Former names of the GUI extras, kept so existing install commands keep working
-gui = ["pyx2cscope[app]"]
-qt = ["pyx2cscope[app]"]
-web = ["pyx2cscope[app]"]
 # Everything the scripts in pyx2cscope/examples need (plotting and data export)
 examples = [
   "numpy>=1.26.0,<3.0.0",

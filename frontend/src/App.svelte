@@ -7,23 +7,25 @@
   import { api, errorText } from "./lib/api";
   import { basename } from "./lib/files.svelte";
   import { pickVariables } from "./lib/picker.svelte";
-  import { app, applyTheme, startApp, theme, toast } from "./lib/state.svelte";
+  import { app, startApp, toast } from "./lib/state.svelte";
   import ConnectView from "./views/ConnectView.svelte";
   import ScopeView from "./views/ScopeView.svelte";
   import ScriptView from "./views/ScriptView.svelte";
+  import SettingsView from "./views/SettingsView.svelte";
   import StreamView from "./views/StreamView.svelte";
   import WatchView from "./views/WatchView.svelte";
+  import WorkbenchView from "./views/WorkbenchView.svelte";
 
-  type ViewName = "connect" | "watch" | "scope" | "stream" | "script";
+  type ViewName = "connect" | "workbench" | "watch" | "scope" | "stream" | "script" | "settings";
   const views: { id: ViewName; label: string; icon: string; key: string }[] = [
     { id: "connect", label: "Connect", icon: "plug", key: "1" },
-    { id: "watch", label: "Watch", icon: "eye", key: "2" },
-    { id: "scope", label: "Scope", icon: "scope", key: "3" },
-    { id: "stream", label: "Stream", icon: "stream", key: "4" },
-    { id: "script", label: "Script", icon: "code", key: "5" },
+    { id: "workbench", label: "Workbench", icon: "grid", key: "2" },
+    { id: "watch", label: "Watch", icon: "eye", key: "3" },
+    { id: "scope", label: "Scope", icon: "scope", key: "4" },
+    { id: "stream", label: "Stream", icon: "stream", key: "5" },
+    { id: "script", label: "Script", icon: "code", key: "6" },
   ];
   let view = $state<ViewName>((localStorage.getItem("pyx2cscope-view") as ViewName) || "connect");
-  let currentTheme = $state(theme());
   let reloading = $state(false);
 
   $effect(() => localStorage.setItem("pyx2cscope-view", view));
@@ -36,7 +38,7 @@
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
       event.preventDefault();
       addToWatch();
-    } else if (event.altKey && /^[1-5]$/.test(event.key)) {
+    } else if (event.altKey && /^[1-6]$/.test(event.key)) {
       event.preventDefault();
       view = views[Number(event.key) - 1].id;
     }
@@ -52,11 +54,6 @@
       }
     }
     if (picked.length) view = "watch";
-  }
-
-  function toggleTheme() {
-    currentTheme = currentTheme === "dark" ? "light" : "dark";
-    applyTheme(currentTheme);
   }
 
   async function reload() {
@@ -116,10 +113,10 @@
     {/each}
     <span class="grow"></span>
     <button class="navbtn" onclick={openDashboard} title="Open the dashboard (own window)">
-      <Icon name="grid" size={20} /><span>Dashboard</span>
+      <Icon name="external" size={20} /><span>Dashboard</span>
     </button>
-    <button class="navbtn" onclick={toggleTheme} title="Light / dark">
-      <Icon name={currentTheme === "dark" ? "sun" : "moon"} size={20} /><span>Theme</span>
+    <button class="navbtn" class:on={view === "settings"} onclick={() => (view = "settings")} title="Settings, access from other computers">
+      <Icon name="gear" size={20} /><span>Settings</span>
     </button>
   </aside>
 
@@ -150,10 +147,12 @@
 
     <section class="views">
       <div class="view" class:hidden={view !== "connect"}><ConnectView /></div>
+      <div class="view" class:hidden={view !== "workbench"}><WorkbenchView visible={view === "workbench"} onedit={() => (view = "script")} /></div>
       <div class="view" class:hidden={view !== "watch"}><WatchView /></div>
       <div class="view" class:hidden={view !== "scope"}><ScopeView visible={view === "scope"} /></div>
       <div class="view" class:hidden={view !== "stream"}><StreamView visible={view === "stream"} /></div>
       <div class="view" class:hidden={view !== "script"}><ScriptView /></div>
+      <div class="view" class:hidden={view !== "settings"}><SettingsView /></div>
     </section>
   </main>
 </div>

@@ -31,9 +31,6 @@ interfaces. The app and plotting packages are optional extras:
      - numpy, matplotlib and pandas: everything the scripts in ``pyx2cscope/examples`` need, and
        plotting in your own scripts
 
-The former extras ``[gui]``, ``[qt]`` and ``[web]`` are kept as aliases of ``[app]``, so existing install
-commands keep working.
-
 Extras can be combined, e.g. ``pip install "pyx2cscope[app,examples]"`` (used by the Raspberry Pi
 installer). Starting the app without its extra stops with the hint ``pip install "pyx2cscope[app]"``.
 The quotes keep shells such as zsh from interpreting the brackets.
@@ -41,6 +38,10 @@ The quotes keep shells such as zsh from interpreting the brackets.
 The standalone executable always contains the app and matplotlib.
 Other packages a script needs, such as ``pandas`` or ``scipy``, are added with ``pyX2Cscope.exe --install``
 (see :doc:`cli`).
+
+Access to the app from other computers or phones needs a password, set in the **Settings** view of the
+app (which also shows QR codes of the addresses) or with ``pyx2cscope --set-password``, see
+:ref:`app-remote-access`.
 
 System installation
 -------------------

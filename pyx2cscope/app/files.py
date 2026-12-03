@@ -10,6 +10,8 @@ import re
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence
 
+from pyx2cscope.app.auth import request_is_local
+
 DialogFunction = Callable[[str, Sequence[str], Optional[str], Optional[str]], Optional[str]]
 FILE_KINDS = {
     "elf": ["ELF/YML/PKL files (*.elf;*.yml;*.yaml;*.pkl)", "All files (*.*)"],
@@ -54,6 +56,24 @@ class FileAccess:
         self.dialog: Optional[DialogFunction] = None
 
     @property
+    def unrestricted(self) -> bool:
+        """True for requests of the desktop window's computer: native dialogs and every path.
+
+        Other computers (external access) only get the shared folders, also in desktop mode.
+        """
+        return self.desktop and request_is_local()
+
+    def share_folder_of(self, path: str):
+        """Share the folder of a file given on the command line (the user chose it at the console).
+
+        Args:
+            path: A file, e.g. the ELF file of ``-e`` or the session of ``--session``.
+        """
+        folder = Path(path).expanduser().resolve().parent
+        if folder.is_dir() and not self.allowed(str(folder)):
+            self.roots.append(folder)
+
+    @property
     def upload_dir(self) -> Path:
         """Folder for uploaded files (inside the first root)."""
         return (self.roots[0] if self.roots else Path.cwd()) / UPLOAD_DIR_NAME
@@ -64,7 +84,7 @@ class FileAccess:
         Args:
             path: A file or folder path.
         """
-        if self.desktop:
+        if self.unrestricted:
             return True
         try:
             resolved = Path(path).expanduser().resolve()
@@ -163,6 +183,6 @@ class FileAccess:
         Raises:
             RuntimeError: If no native dialog is available (remote mode).
         """
-        if not self.desktop or self.dialog is None:
+        if not self.unrestricted or self.dialog is None:
             raise RuntimeError("no native file dialog, use the file browser")
         return self.dialog(mode, FILE_KINDS.get(kind, FILE_KINDS["any"]), directory, filename)

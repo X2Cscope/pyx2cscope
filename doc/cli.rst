@@ -52,13 +52,14 @@ Quick reference
      - —
      - Host address for the web server (default: ``localhost``).
        Set to ``0.0.0.0`` to allow connections from other devices on the
-       network; they need the access token (see :ref:`app-remote-access`).
-       Only used with ``-w``.
-   * - ``--token <token>``
+       network; they sign in with the password (see :ref:`app-remote-access`).
+       Only used with ``-w``.  Access from other computers can also be
+       switched on while the app runs, in the **Settings** view.
+   * - ``--set-password``
      - —
-     - Access token other devices must give with ``--host 0.0.0.0``.
-       Default: the ``PYX2CSCOPE_TOKEN`` environment variable, or a random
-       token kept in the user configuration folder.
+     - Ask twice for the password other computers sign in with (at least 6
+       characters), store it and exit.  For headless systems such as the
+       Raspberry Pi service; otherwise use the **Settings** view.
    * - ``--dashboard``
      - —
      - Open only the dashboard (desktop window, or with ``-w`` the browser
@@ -69,7 +70,9 @@ Quick reference
    * - ``--root <folder>``
      - —
      - With ``-w``: a folder the built-in file browser shares; repeat for
-       several.  Default: the home folder and the current folder.
+       several.  Default: the home folder and the current folder.  The
+       folders of the files given with ``-e`` and ``--session`` are shared
+       automatically.
    * - ``--log-level <level>``
      - ``-l``
      - Logging verbosity.  One of ``DEBUG``, ``INFO``, ``WARNING``,
@@ -114,13 +117,13 @@ Serve the app to browsers on the default port (``http://localhost:5000``):
 
    pyX2Cscope.exe -e firmware.elf -p COM3 -w
 
-Allow access from other devices on the network.  They need the access token,
-which the server prints at start together with ready-made addresses:
+Allow access from other devices on the network.  Set the password first; the
+server prints its addresses at start and whether a password is set:
 
 .. code-block:: console
 
+   pyX2Cscope.exe --set-password
    pyX2Cscope.exe -e firmware.elf -w --host 0.0.0.0 -wp 8080
-   pyX2Cscope.exe -e firmware.elf -w --host 0.0.0.0 --token my-secret-token
 
 Open only the dashboard:
 

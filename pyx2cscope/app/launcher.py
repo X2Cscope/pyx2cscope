@@ -49,6 +49,9 @@ def _free_port(host: str) -> int:
 
 def _startup_actions(core, elf: Optional[str], port: Optional[str], session: Optional[str]):
     """Open the session or connect as given on the command line (errors are logged, the app still starts)."""
+    for path in (session, elf):
+        if path:
+            core.files.share_folder_of(path)
     try:
         if session:
             core.open_session(session, connect=True)
@@ -70,13 +73,35 @@ def _make_core(desktop: bool, roots: Optional[Sequence[str]]):
     return AppCore(desktop=desktop, roots=roots)
 
 
+def _remote(main_host: str, main_port: int):
+    from pyx2cscope.app.auth import Credentials
+    from pyx2cscope.app.remote import RemoteAccess
+    from pyx2cscope.app.sessions import config_dir
+
+    folder = config_dir()
+    return RemoteAccess(folder, Credentials(folder), main_host=main_host, main_port=main_port)
+
+
+def _print_external(remote):
+    status = remote.status()
+    if not status["urls"]:
+        return
+    print("Other computers: " + ", ".join(status["urls"]))
+    if not status["password_set"]:
+        print("  No password is set, so they are refused. Set one in the Settings view on this computer "
+              "or with: pyx2cscope --set-password")
+    else:
+        print("  They sign in with the password of the Settings view. Anyone with it can write target "
+              "variables and run Python scripts on this computer.")
+
+
 def run_server(host: str = "localhost", port: int = 5000, roots: Optional[Sequence[str]] = None,
                elf: Optional[str] = None, serial_port: Optional[str] = None, session: Optional[str] = None,
-               open_browser: bool = False, dashboard: bool = False, token: Optional[str] = None):
+               open_browser: bool = False, dashboard: bool = False):
     """Serve the application to browsers until Ctrl+C.
 
     Args:
-        host: Address to listen on; ``0.0.0.0`` accepts other devices, which need the access token.
+        host: Address to listen on; ``0.0.0.0`` accepts other computers, which sign in with the password.
         port: TCP port.
         roots: Folders the file browser shares (default: home and working folder).
         elf: Variable file to load at start.
@@ -84,40 +109,53 @@ def run_server(host: str = "localhost", port: int = 5000, roots: Optional[Sequen
         session: Session file to open (and connect) at start.
         open_browser: Open the default browser.
         dashboard: Open the dashboard instead of the main page in the browser.
-        token: Access token for other devices (default: environment variable or the stored token).
     """
     require(desktop=False)
     import uvicorn
 
-    from pyx2cscope.app import auth
+    from pyx2cscope.app.auth import host_is_loopback
     from pyx2cscope.app.server import create_app
-    from pyx2cscope.app.sessions import config_dir
 
-    loopback_only = auth.host_is_loopback(host)
-    access_token = None
-    path = "/dashboard" if dashboard else "/"
-    if not loopback_only:
-        try:
-            access_token, source = auth.load_or_create_token(config_dir(), token)
-        except ValueError as e:
-            raise SystemExit(f"pyX2Cscope: {e}") from e
     core = _make_core(False, roots)
-    app = create_app(core, restore_last=not session and not elf, token=access_token, loopback_only=loopback_only)
+    remote = _remote(host, port)
+    app = create_app(core, restore_last=not session and not elf, remote=remote)
     _startup_actions(core, elf, serial_port, session)
-    local = "localhost" if not loopback_only else host
-    url = f"http://{local}:{port}{path}"
+    local = host if host_is_loopback(host) else "localhost"
+    url = f"http://{local}:{port}{'/dashboard' if dashboard else '/'}"
     print(f"pyX2Cscope app: {url}  (API documentation: http://{local}:{port}/docs)")
-    if access_token:
-        where = {"option": "--token", "environment": auth.TOKEN_ENV,
-                 "file": auth.config_token_file(config_dir()), "new": auth.config_token_file(config_dir())}[source]
-        print(f"Other devices need the access token ({where}):\n  {access_token}")
-        for address in auth.access_urls(host, port, access_token, path):
-            print(f"  {address}")
-        print("Anyone with the token can write target variables and run Python scripts on this computer.")
-    sys.stdout.flush()   # stdout of a service is a pipe (journal): show the token right away
+    _print_external(remote)
+    sys.stdout.flush()   # stdout of a service is a pipe (journal)
     if open_browser:
         threading.Timer(1.0, webbrowser.open, args=(url,)).start()
     uvicorn.run(app, host=host, port=port, log_level="warning")
+
+
+def set_password_interactive() -> int:
+    """Ask for the password of other computers twice and store it (``pyx2cscope --set-password``).
+
+    Returns:
+        int: The exit code (0 if stored).
+    """
+    import getpass
+
+    from pyx2cscope.app.auth import Credentials
+    from pyx2cscope.app.sessions import config_dir
+
+    credentials = Credentials(config_dir())
+    try:
+        first = getpass.getpass("New password for other computers: ")
+        if first != getpass.getpass("Repeat the password: "):
+            print("The passwords differ, nothing changed.")
+            return 1
+        credentials.set_password(first)
+    except ValueError as e:
+        print(f"Not changed: {e}")
+        return 1
+    except (KeyboardInterrupt, EOFError):
+        print("\nNothing changed.")
+        return 1
+    print(f"Password stored in {credentials.path}. Signed-in devices must sign in again (restart pyX2Cscope).")
+    return 0
 
 
 def _native_dialog(window_ref: List[Any]):
@@ -162,8 +200,9 @@ def run_desktop(elf: Optional[str] = None, serial_port: Optional[str] = None, se
 
     logging.getLogger("asyncio").addFilter(_ConnectionResetFilter())
     core = _make_core(True, None)
-    app = create_app(core, restore_last=not session and not elf)
     port = _free_port(DESKTOP_HOST)
+    remote = _remote(DESKTOP_HOST, port)
+    app = create_app(core, restore_last=not session and not elf, remote=remote)
     server = uvicorn.Server(uvicorn.Config(app, host=DESKTOP_HOST, port=port, log_level="warning"))
     thread = threading.Thread(target=server.run, name="pyx2cscope-server", daemon=True)
     thread.start()

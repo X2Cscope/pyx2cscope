@@ -24,11 +24,12 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 import pyx2cscope
-from pyx2cscope.app.auth import AccessControl
+from pyx2cscope.app.auth import AccessControl, Credentials, request_is_local
 from pyx2cscope.app.core import AppCore
 from pyx2cscope.app.dashboard import NotArmedError
 from pyx2cscope.app.device import NotConnectedError, UnknownVariableError, json_value
 from pyx2cscope.app.files import FILE_KINDS
+from pyx2cscope.app.remote import RemoteAccess
 from pyx2cscope.app.watch import WatchItem
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -134,36 +135,39 @@ def _error(status: int, exc: Exception) -> JSONResponse:
 
 
 def create_app(core: AppCore, static_dir: Optional[Path] = None, restore_last: bool = False,
-               token: Optional[str] = None, loopback_only: bool = True) -> FastAPI:
+               remote: Optional[RemoteAccess] = None) -> FastAPI:
     """Create the FastAPI application for a backend.
 
     Args:
         core: The backend.
         static_dir: Folder of the built frontend (default ``pyx2cscope/app/static``).
         restore_last: Load the session of the last run at startup.
-        token: Access token for clients on other computers (see :mod:`pyx2cscope.app.auth`).
-        loopback_only: The server listens only on loopback addresses; False needs a token.
+        remote: The external access (password and listener); default: settings of the configuration folder.
 
     Returns:
         FastAPI: The application, to be run with uvicorn.
-
-    Raises:
-        ValueError: If ``loopback_only`` is False and there is no token.
     """
     static_dir = Path(static_dir or STATIC_DIR)
+    if remote is None:
+        remote = RemoteAccess(core.recent.folder, Credentials(core.recent.folder))
 
     @asynccontextmanager
     async def lifespan(_app):
+        loop = asyncio.get_running_loop()
         if restore_last:
             core.restore_last()
         core.start()
+        remote.app = app
+        await loop.run_in_executor(None, remote.apply)
         yield
-        await asyncio.get_running_loop().run_in_executor(None, core.shutdown)
+        await loop.run_in_executor(None, remote.shutdown)
+        await loop.run_in_executor(None, core.shutdown)
 
     app = FastAPI(title="pyX2Cscope", version=pyx2cscope.__version__, lifespan=lifespan,
                   description="Backend of the pyX2Cscope application: target connection, watch, scope, "
                               "streaming, scripts, sessions and dashboard.")
     app.state.core = core
+    app.state.remote = remote
 
     for exc_type, status in ((NotConnectedError, HTTP_CONFLICT), (NotArmedError, HTTP_CONFLICT),
                              (UnknownVariableError, HTTP_NOT_FOUND), (FileNotFoundError, HTTP_NOT_FOUND),
@@ -173,6 +177,7 @@ def create_app(core: AppCore, static_dir: Optional[Path] = None, restore_last: b
         app.add_exception_handler(exc_type, lambda _r, e, s=status: _error(s, e))
 
     _routes_general(app, core)
+    _routes_remote(app, remote)
     _routes_variables(app, core)
     _routes_watch(app, core)
     _routes_scope(app, core)
@@ -183,8 +188,61 @@ def create_app(core: AppCore, static_dir: Optional[Path] = None, restore_last: b
     _routes_dashboard(app, core)
     _routes_events(app, core)
     _routes_frontend(app, static_dir)
-    app.add_middleware(AccessControl, token=token, loopback_only=loopback_only)
+    app.add_middleware(AccessControl, credentials=remote.credentials)
     return app
+
+
+class RemoteSettings(BaseModel):
+    """External access settings."""
+
+    enabled: Optional[bool] = None
+    port: Optional[int] = None
+
+
+class PasswordRequest(BaseModel):
+    """A new password for other computers."""
+
+    password: str
+
+
+def _local_only():
+    if not request_is_local():
+        raise HTTPException(HTTP_FORBIDDEN, "only the computer that runs pyX2Cscope can change this")
+
+
+def _routes_remote(app: FastAPI, remote: RemoteAccess):
+    """Register the routes of the external access (password, listener)."""
+
+    @app.get("/api/remote", tags=["general"])
+    def remote_status():
+        """External access: settings, state, addresses for other computers, whether a password is set."""
+        return dict(remote.status(), local=request_is_local())
+
+    @app.put("/api/remote", tags=["general"])
+    def remote_update(req: RemoteSettings):
+        """Allow or stop access from other computers, change its port (only from this computer)."""
+        _local_only()
+        status = remote.update(req.enabled, req.port)
+        app.state.core.bus.publish("remote", status)
+        return dict(status, local=True)
+
+    @app.put("/api/remote/password", tags=["general"])
+    def set_password(req: PasswordRequest):
+        """Set or change the password; every signed-in device is signed out (only from this computer)."""
+        _local_only()
+        remote.credentials.set_password(req.password)
+        status = remote.password_changed()
+        app.state.core.bus.publish("remote", status)
+        return dict(status, local=True)
+
+    @app.delete("/api/remote/password", tags=["general"])
+    def clear_password():
+        """Remove the password: other computers are refused (only from this computer)."""
+        _local_only()
+        remote.credentials.clear_password()
+        status = remote.password_changed()
+        app.state.core.bus.publish("remote", status)
+        return dict(status, local=True)
 
 
 def _routes_general(app: FastAPI, core: AppCore):
@@ -192,8 +250,8 @@ def _routes_general(app: FastAPI, core: AppCore):
 
     @app.get("/api/info", tags=["general"])
     def info():
-        """Version, desktop or remote mode, shared folders and the file kinds."""
-        return {"version": pyx2cscope.__version__, "desktop": core.files.desktop,
+        """Version, native dialogs or file browser, whether this client is local, shared folders, file kinds."""
+        return {"version": pyx2cscope.__version__, "desktop": core.files.unrestricted, "local": request_is_local(),
                 "roots": [str(r) for r in core.files.roots], "file_kinds": list(FILE_KINDS)}
 
     @app.get("/api/status", tags=["connection"])
@@ -395,10 +453,13 @@ def _routes_scripts(app: FastAPI, core: AppCore):
 
     @app.get("/api/script/file", tags=["scripts"])
     def read_script(path: str):
-        """Read a script file."""
+        """Read a script file; it becomes the script of the session (run by the script bar)."""
         path = core.files.check(path)
         with open(path, encoding="utf-8") as f:
-            return {"path": path, "source": f.read()}
+            source = f.read()
+        core.script_path = path
+        core.bus.publish("script_state", dict(core.scripts.status(), session_script=path))
+        return {"path": path, "source": source}
 
     @app.put("/api/script/file", tags=["scripts"])
     def save_script(req: ScriptSave):
@@ -409,6 +470,7 @@ def _routes_scripts(app: FastAPI, core: AppCore):
         with open(path, "w", encoding="utf-8", newline="") as f:
             f.write(req.source)
         core.script_path = path
+        core.bus.publish("script_state", dict(core.scripts.status(), session_script=path))
         return {"path": path}
 
     @app.post("/api/script/run", tags=["scripts"])
@@ -571,6 +633,7 @@ def _routes_events(app: FastAPI, core: AppCore):
 
         unsubscribe = core.bus.subscribe(deliver)
         snapshot = await loop.run_in_executor(None, _snapshot, core)
+        snapshot["remote"] = app.state.remote.status()
         for topic, payload in snapshot.items():
             await websocket.send_text(json.dumps({"topic": topic, "data": payload}))
 

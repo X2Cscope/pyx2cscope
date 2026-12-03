@@ -7,8 +7,11 @@ The pyX2Cscope app is one application for the desktop and for remote use, so eac
 |---|---|---|
 | Start | `pyx2cscope` | `pyx2cscope -w` (port 5000, `-wp` to change) |
 | Window | own window (pywebview) | any browser: `http://<host>:5000/` |
-| Files | native file dialogs, files of this computer | built-in file browser of the folders the server shares (`--root`) |
+| Files | native file dialogs, files of this computer | built-in file browser of the folders the server shares (`--root`, and the folders of `-e` and `--session`) |
 | Dashboard | `pyx2cscope --dashboard`, or the **Dashboard** button | `http://<host>:5000/dashboard` |
+
+Browsers on other computers always get the built-in file browser, also when the app runs as a desktop
+window; native dialogs and unrestricted paths are only available on the computer that runs pyX2Cscope.
 
 Install it with:
 
@@ -18,30 +21,40 @@ pip install "pyx2cscope[app]"
 
 The standalone executable `pyX2Cscope.exe` contains the app (`pyX2Cscope.exe`, `pyX2Cscope.exe -w`).
 
-`--host 0.0.0.0` makes the server reachable from other devices; they need the access token, see
-{ref}`app-remote-access`.
+Other computers and phones sign in with a password, see {ref}`app-remote-access`.
 
 (app-remote-access)=
 
-## Remote access and the access token
+## Remote access and the password
 
-The server listens on `localhost` by default. With `--host 0.0.0.0` (or any address that is not loopback)
-other computers can reach it, and they need an **access token**. Clients on the same computer (loopback:
-the desktop window, a local or kiosk browser) need none.
+The server listens on `localhost` by default. Clients on the same computer (loopback: the desktop window,
+a local browser, a kiosk browser on a Raspberry Pi) need no password. Other computers sign in with a
+**password**; while none is set, they are refused and the page explains how to set one.
 
-The token is taken from, in this order:
+**Set the password** in the **Settings** view (only on the computer that runs pyX2Cscope), or with
+`pyx2cscope --set-password`, which asks twice, stores it and exits (for headless systems such as the
+Raspberry Pi service). It needs at least 6 characters and is stored as a salted PBKDF2-SHA256 hash in
+`app_password.json` of the user configuration folder: `%LOCALAPPDATA%\Microchip\pyX2Cscope` on Windows,
+`~/.config/Microchip/pyX2Cscope` on Linux. Changing the password signs out every device.
 
-1. `--token TOKEN`;
-2. the environment variable `PYX2CSCOPE_TOKEN`;
-3. a random token generated once and kept in the file `app_token` of the user configuration folder:
-   `%LOCALAPPDATA%\Microchip\pyX2Cscope\app_token` on Windows, `~/.config/Microchip/pyX2Cscope/app_token`
-   on Linux (`$XDG_CONFIG_HOME` is honored).
+**Allow access** in one of two ways:
 
-At start the server prints the token and ready-made addresses `http://<host>:5000/?token=...`.
+- In the **Settings** view, switch on **Allow access from other computers** and choose a port (default
+  5000). This works while the app runs, in the desktop window and in `-w` mode, and adds a second
+  listener on all network addresses (`0.0.0.0`). The port must differ from the app's own port (with
+  `-w` on 5000, choose e.g. 5001). The choice is kept in `app_settings.json` and comes back at the next
+  start.
+- Start with `-w --host 0.0.0.0`: the main server is reachable from other computers. At start it prints
+  its addresses and whether a password is set.
 
-- **Browser**: enter the token on the sign-in page, or open the `?token=` address once. The browser then
-  keeps a cookie (HttpOnly, SameSite=Strict) for 30 days.
-- **Programs**: send the header `Authorization: Bearer <token>`.
+The Settings view lists the addresses for other devices, IP addresses first because phones often cannot
+resolve host names. The **QR code** button of an address shows a code that a phone in the same network
+can scan; it then asks for the password.
+
+- **Browser**: enter the password on the sign-in page. The browser then keeps a session cookie (HttpOnly,
+  SameSite=Strict) for 30 days. `/logout` signs out.
+- **Programs**: `POST /login` with the form field `password`, then send the returned cookie with every
+  request.
 
 For every client, also on the same computer:
 
@@ -49,8 +62,8 @@ For every client, also on the same computer:
 - a server listening only on localhost answers only to loopback host names (protection against DNS
   rebinding).
 
-Anyone with the token can write variables and run Python scripts on the computer running pyX2Cscope.
-Give it only to people you trust and use `--host 0.0.0.0` only in a trusted network.
+Anyone with the password can write variables and run Python scripts on the computer running pyX2Cscope.
+Give it only to people you trust and allow access from other computers only in a trusted network.
 
 ## Architecture
 
@@ -64,14 +77,23 @@ Give it only to people you trust and use `--host 0.0.0.0` only in a trusted netw
 ## Views
 
 - **Connect**: variable file (ELF/YML/PKL), serial (AUTO or a port), TCP/IP or CAN; target information;
-  the call rate of `X2Cscope_Update()` (time axis of scope and stream); sessions.
+  sessions.
+- **Workbench**: watch list and scope on one screen with a draggable divider. The watch list is compact;
+  **Details** shows raw value, unit, scaling and offset. The script bar chooses a script file, runs and
+  stops it, and shows the exit code and the last output line (click it for the whole output). It runs
+  the saved file; **Edit** opens it in the Script view.
 - **Watch**: variables and SFRs read periodically. Values with scaling, offset and unit, the raw value
-  in decimal and hex. Writes use a control matching the type: switch for booleans and 1-bit fields, a list
-  for enums, a number field otherwise (hex `0x..` and binary `0b..` accepted). Arrays expand to their
-  elements. The range of the type is checked before writing.
+  in decimal and hex. Click a value to write it (Enter writes, Esc cancels): a number in the shown units
+  (scaling and offset are converted back to raw; hex `0x..` and binary `0b..` are raw values), a switch for
+  booleans and 1-bit fields, a list for enums. Arrays expand to their elements. The range of the type is
+  checked before writing. After writing, the value is read back; if the firmware changed it right away
+  (e.g. an ADC result or a counter), the app shows "wrote X, target has Y: the firmware changes this
+  variable".
 - **Scope**: up to 8 channels with gain and offset, free-running or triggered (level, edge, delay),
-  sample factor; **Single** or **Run**; CSV export. **Roll** shows the channels continuously with scope
-  streaming (firmware with `X2Cscope_EnableStreaming()`).
+  sample factor; **Single** or **Run**; CSV export. **Roll** draws the channels continuously, scrolling
+  through a fixed time window like the roll mode of an oscilloscope. It uses scope streaming like the
+  Stream view (firmware with `X2Cscope_EnableStreaming()`; only one stream at a time); the Stream view
+  keeps the whole recording to look back and export.
 - **Stream**: up to 8 variables streamed without a capture length. The upper plot shows a time window,
   the lower plot the whole recording. Drag or resize the window in the overview, zoom with the mouse
   wheel, select a range by dragging in the upper plot. **Follow** shows the newest samples. Lost samples
@@ -79,9 +101,13 @@ Give it only to people you trust and use `--host 0.0.0.0` only in a trusted netw
 - **Script**: editor and output. Scripts follow the rules in {doc}`scripting_scripts`: they get
   `x2cscope` (the app's connection) and `stop_requested()`, and they run on the computer that runs
   pyX2Cscope. F5 or Ctrl+Enter runs, Ctrl+S saves.
+- **Settings**: the call rate of `X2Cscope_Update()` (time axis of scope and stream), the theme, the
+  password and the access from other computers with the addresses and QR codes (see
+  {ref}`app-remote-access`).
 
-**Ctrl+K** searches the variables of the firmware and adds them to the watch list. Alt+1 to Alt+5
-switch the views.
+The navigation lists Connect, Workbench, Watch, Scope, Stream and Script; Dashboard and Settings are at
+the bottom. Alt+1 to Alt+6 switch between the first six views. **Ctrl+K** searches the variables of the
+firmware and adds them to the watch list.
 
 ## Sessions
 

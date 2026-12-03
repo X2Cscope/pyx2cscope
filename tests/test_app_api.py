@@ -64,7 +64,9 @@ def core(tmp_path):
 def client(core):
     """A test client of the API."""
     # a loopback-only server accepts only loopback host names (the default "testserver" is refused)
-    with TestClient(create_app(core, static_dir=core.files.roots[0] / "nostatic"), base_url="http://localhost") as client:
+    # a client of this computer (no password needed)
+    app = create_app(core, static_dir=core.files.roots[0] / "nostatic")
+    with TestClient(app, base_url="http://localhost", client=("127.0.0.1", 50000)) as client:
         yield client
 
 
@@ -319,3 +321,40 @@ def test_reload_after_rebuild(connected, core, elf_file):
     assert connected.get("/api/status").json()["elf_changed"] is True
     assert connected.post("/api/reload").json()["elf_changed"] is False
     assert core.device.connected
+
+
+def test_command_line_files_are_shared(tmp_path):
+    """An ELF given with -e outside the shared folders can be used (its folder is shared)."""
+    from pyx2cscope.app import launcher
+
+    shared, other = tmp_path / "shared", tmp_path / "project"
+    shared.mkdir()
+    other.mkdir()
+    elf = other / "fw.elf"
+    elf.write_bytes(b"\x7fELF")
+    core = AppCore(roots=[str(shared)], config_folder=str(tmp_path / "config"),
+                   scope_factory=lambda **kw: FakeX2CScope(**kw))
+    try:
+        launcher._startup_actions(core, str(elf), "COM9", None)  # noqa: SLF001
+        assert core.device.connected
+        assert core.files.allowed(str(elf)) and not core.files.allowed(str(tmp_path / "x.elf"))
+    finally:
+        core.shutdown()
+
+
+def test_remote_clients_get_no_native_dialog_in_desktop_mode(tmp_path):
+    """In desktop mode only this computer gets native dialogs and every path."""
+    from pyx2cscope.app.auth import LOCAL_REQUEST
+    from pyx2cscope.app.files import FileAccess
+
+    files = FileAccess(desktop=True, roots=[str(tmp_path)])
+    files.dialog = lambda *a: "chosen"
+    outside = str(tmp_path.parent / "elsewhere.elf")
+    assert files.allowed(outside) and files.choose("open", "elf") == "chosen"
+    token = LOCAL_REQUEST.set(False)
+    try:
+        assert not files.allowed(outside)
+        with pytest.raises(RuntimeError):
+            files.choose("open", "elf")
+    finally:
+        LOCAL_REQUEST.reset(token)

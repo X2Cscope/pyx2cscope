@@ -163,6 +163,11 @@
         title={connected && !app.status?.streaming ? "Roll mode needs firmware with scope streaming" : "Continuous rolling view (scope streaming)"}>Roll</button>
     </div>
 
+    {#if mode === "roll"}
+      <div class="dim hint">Roll draws the scope channels without stopping: the trace scrolls through a fixed time window,
+        like the roll mode of an oscilloscope. It uses scope streaming, as the Stream view does (one stream at a time);
+        the Stream view keeps the whole recording to look back and export it.</div>
+    {/if}
     <div class="row"><h3 class="grow">Channels</h3><span class="dim small">{config.channels.length}/8</span></div>
     <div class="channels col">
       {#each config.channels as channel, i (channel.name + channel.sfr)}
@@ -342,6 +347,11 @@
 
   .disabled {
     opacity: 0.5;
+  }
+
+  .hint {
+    font-size: 12px;
+    line-height: 1.4;
   }
 
   .main {

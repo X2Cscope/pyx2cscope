@@ -29,9 +29,11 @@ app runs in its own desktop window or is served to browsers.
      - ``pyX2Cscope.exe`` (default)
      - ``pyX2Cscope.exe -w``
 
-With ``--host 0.0.0.0`` the server is reachable from other computers, which
-then need the access token (see :ref:`app-remote-access`).  Clients on the same
-computer need none.
+Other computers and phones sign in with a password.  Set it and switch on
+**Allow access from other computers** in the **Settings** view, which also
+shows a QR code per address; on headless systems use ``--set-password`` and
+``-w --host 0.0.0.0`` (see :ref:`app-remote-access`).  Clients on the same
+computer need no password.
 
 The app is also an example of how to build your own GUI on top of the
 pyX2Cscope API - the backend (``pyx2cscope/app``) has no web code and its REST

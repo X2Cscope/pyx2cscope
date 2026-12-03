@@ -66,18 +66,17 @@ class TestCLIArgumentParsing:
         assert args.dashboard is False
         assert args.web_port == WEB_PORT_DEFAULT
         assert args.host == "localhost"
-        assert args.elf is None and args.port is None and args.token is None
+        assert args.elf is None and args.port is None and args.set_password is False
         assert args.log_level == "ERROR"
 
-    def test_parse_web_mode_with_port_host_token_roots(self):
+    def test_parse_web_mode_with_port_host_roots(self):
         """Test the options of the web server."""
-        args = cli.parse_arguments(["-w", "-wp", str(WEB_PORT_CUSTOM), "--host", "0.0.0.0", "--token", "secret",
+        args = cli.parse_arguments(["-w", "-wp", str(WEB_PORT_CUSTOM), "--host", "0.0.0.0",
                                     "--root", "a", "--root", "b"])
 
         assert args.web is True
         assert args.web_port == WEB_PORT_CUSTOM
         assert args.host == "0.0.0.0"
-        assert args.token == "secret"
         assert args.root == ["a", "b"]
 
     def test_parse_elf_port_and_session(self, elf_file_path):
@@ -95,14 +94,9 @@ class TestCLIArgumentParsing:
         assert args.log_level == "DEBUG"
         assert args.log_console is True
 
-    def test_app_flag_still_accepted(self):
-        """--app from the preview is accepted (it has no effect) and hidden in the help."""
-        assert cli.parse_arguments(["--app"]).app is True
-        assert "--app" not in _create_argument_parser().format_help()
-
     def test_removed_qt_flag_is_an_error(self):
         """The Qt GUI is gone: -q and unknown options are rejected."""
-        for argv in (["-q"], ["--unknown-arg", "value"]):
+        for argv in (["-q"], ["--app"], ["--unknown-arg", "value"]):
             with pytest.raises(SystemExit) as exc:
                 cli.parse_arguments(argv)
             assert exc.value.code == ARGPARSE_ERROR
@@ -136,7 +130,7 @@ class TestCLIHelpFlag:
 
             assert result.returncode == 0
             assert "pyX2Cscope" in result.stdout
-            for option in ("--web", "--elf", "--dashboard", "--token"):
+            for option in ("--web", "--elf", "--dashboard", "--set-password"):
                 assert option in result.stdout
 
     def test_help_describes_auto_port_and_install(self):
@@ -185,12 +179,24 @@ class TestCLIExecutionModes:
 
     def test_web_server_with_w_flag(self, launcher):
         """-w serves the app with the web options."""
-        cli.main(["-w", "-wp", str(WEB_PORT_CUSTOM), "--host", "0.0.0.0", "--token", "t", "--root", "a"])
+        cli.main(["-w", "-wp", str(WEB_PORT_CUSTOM), "--host", "0.0.0.0", "--root", "a"])
 
         kwargs = launcher.server.call_args.kwargs
         assert kwargs["host"] == "0.0.0.0" and kwargs["port"] == WEB_PORT_CUSTOM
-        assert kwargs["token"] == "t" and kwargs["roots"] == ["a"]
+        assert kwargs["roots"] == ["a"]
         launcher.desktop.assert_not_called()
+
+    def test_set_password_does_not_start_the_app(self, launcher, mocker):
+        """--set-password asks for the password, stores it and exits."""
+        ask = mocker.patch("pyx2cscope.app.launcher.set_password_interactive", return_value=0)
+
+        with pytest.raises(SystemExit) as exc:
+            cli.main(["--set-password"])
+
+        assert exc.value.code == 0
+        ask.assert_called_once()
+        launcher.desktop.assert_not_called()
+        launcher.server.assert_not_called()
 
     def test_dashboard(self, launcher):
         """--dashboard opens the dashboard window, with -w the dashboard page."""

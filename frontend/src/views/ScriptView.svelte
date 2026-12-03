@@ -15,7 +15,7 @@
   // open the script of the session once it is known
   $effect(() => {
     const sessionScript = app.script?.session_script ?? "";
-    if (sessionScript && sessionScript !== loadedSessionScript && !path) {
+    if (sessionScript && sessionScript !== loadedSessionScript && sessionScript !== path && source === saved) {
       loadedSessionScript = sessionScript;
       load(sessionScript, true);
     }
