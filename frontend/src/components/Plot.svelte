@@ -141,7 +141,12 @@
   $effect(() => {
     void xRange;
     void yRange;
-    if (plot && data && data.length === series.length + 1) plot.setData(data, true);
+    if (plot && data && data.length === series.length + 1) {
+      plot.setData(data, true);
+      // the legend height is only known after the first data; keep the plot inside its container
+      const wanted = size();
+      if (Math.abs(wanted.height - plot.height) > 2 || Math.abs(wanted.width - plot.width) > 2) plot.setSize(wanted);
+    }
   });
 </script>
 
