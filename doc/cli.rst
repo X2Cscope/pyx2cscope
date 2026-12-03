@@ -55,6 +55,22 @@ Quick reference
      - Host address for the web server (default: ``localhost``).
        Set to ``0.0.0.0`` to allow connections from other devices on the
        network.  Only used with ``-w``.
+   * - ``--app``
+     - —
+     - Start the new pyX2Cscope app (preview, see :doc:`app`): a desktop window,
+       or with ``-w`` a server for browsers (``-wp``, ``--host``).  Needs
+       ``pyx2cscope[app]``.
+   * - ``--dashboard``
+     - —
+     - Start only the dashboard of the new app (desktop window, or with ``-w``
+       the browser page ``/dashboard``).
+   * - ``--session <file>``
+     - —
+     - New app: open this session file at start and connect.
+   * - ``--root <folder>``
+     - —
+     - New app with ``-w``: a folder the built-in file browser shares; repeat
+       for several.  Default: the home folder and the current folder.
    * - ``--log-level <level>``
      - ``-l``
      - Logging verbosity.  One of ``DEBUG``, ``INFO``, ``WARNING``,

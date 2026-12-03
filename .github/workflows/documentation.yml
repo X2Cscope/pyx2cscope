@@ -38,6 +38,33 @@ jobs:
       run: |
         ruff check .
 
+  # Frontend of the new app (frontend/, issue #165): type check, unit tests, and the build committed
+  # in pyx2cscope/app/static must be the build of the committed sources.
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-node@v4
+      with:
+        node-version: "24"
+        cache: npm
+        cache-dependency-path: frontend/package-lock.json
+    - run: npm ci
+    - run: npm run check
+    - run: npm test
+    - run: npm run build
+    - name: Committed build is up to date
+      run: |
+        changes=$(git status --porcelain -- ../pyx2cscope/app/static)
+        if [ -n "$changes" ]; then
+          echo "$changes"
+          echo "Run npm run build in frontend/ and commit pyx2cscope/app/static"
+          exit 1
+        fi
+
 #  static-analysis:
 #    runs-on: ubuntu-latest
 #    steps:

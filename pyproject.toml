@@ -72,7 +72,7 @@ docs = [
 build = [
   # The executable ships both GUIs (numpy comes with [qt]) and matplotlib for plotting in the
   # Scripting tab. Other packages (pandas, scipy, ...) are added by users with --install.
-  "pyx2cscope[gui]",
+  "pyx2cscope[gui,app]",
   "matplotlib>=3.7.2,<4.0.0",
   "build>=1.2.2",
   "pyinstaller>=6.11.0",

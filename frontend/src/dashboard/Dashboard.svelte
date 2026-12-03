@@ -81,7 +81,8 @@
       const spot = freeSpot(size.w, size.h);
       try {
         const widget = await api.post<Widget>("/api/dashboard/widgets", { name: p.name, sfr: p.sfr, kind: "auto", ...spot, ...size });
-        layout = [...layout, widget];
+        // the dashboard_state event may already have added it
+        layout = [...layout.filter((w) => w.id !== widget.id), widget];
       } catch (e) {
         toast(errorText(e), "error");
       }

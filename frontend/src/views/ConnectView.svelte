@@ -285,7 +285,7 @@
 {#if missing}
   <Modal title="Variable file not found" onclose={() => (missing = null)}>
     <div>The session <b>{basename(missingSession)}</b> was loaded, but its variable file is missing. These paths were tried:</div>
-    <ul class="mono small">{#each missing[0].tried as t (t)}<li>{t}</li>{/each}</ul>
+    <ul class="mono small">{#each missing[0].tried as t, i (i)}<li>{t}</li>{/each}</ul>
     <div class="dim">Locate the file (e.g. after moving the project) and pyX2Cscope connects with it; save the session to keep the new path.</div>
     {#snippet footer()}
       <button onclick={() => (missing = null)}>Close</button>

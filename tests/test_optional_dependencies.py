@@ -14,7 +14,8 @@ import pytest
 from pyx2cscope.gui import GUI_REQUIREMENTS
 from tests import data
 
-OPTIONAL_PACKAGES = ["PyQt5", "pyqtgraph", "numpy", "matplotlib", "flask", "flask_socketio", "pandas"]
+OPTIONAL_PACKAGES = ["PyQt5", "pyqtgraph", "numpy", "matplotlib", "flask", "flask_socketio", "pandas",
+                     "fastapi", "uvicorn", "webview"]
 ELF_FILE = os.path.join(os.path.dirname(data.__file__), "qspin_foc_same54.elf")
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -67,6 +68,17 @@ def test_missing_gui_packages_give_install_hint():
         assert result.returncode != 0
         assert f'pip install "pyx2cscope[{gui}]"' in result.stderr
         assert GUI_REQUIREMENTS[gui][0] in result.stderr
+
+
+def test_missing_app_packages_give_install_hint():
+    """Starting the new app without its packages stops with the pip install hint of [app]."""
+    for flags in ('"--app"', '"--app", "-w"', '"--dashboard"'):
+        result = run_blocked(f"""
+            from pyx2cscope.__main__ import main
+            main([{flags}])
+        """)
+        assert result.returncode != 0
+        assert 'pip install "pyx2cscope[app]"' in result.stderr
 
 
 def test_missing_packages_reports_nothing_when_installed():

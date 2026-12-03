@@ -9,6 +9,8 @@ a = Analysis(
         ('pyx2cscope/gui/web/templates', 'pyx2cscope/gui/web/templates'),
         ('pyx2cscope/gui/img', 'pyx2cscope/gui/img'),
         ('pyx2cscope/gui/resources', 'pyx2cscope/gui/resources'),
+        # new app (issue #165): built frontend
+        ('pyx2cscope/app/static', 'pyx2cscope/app/static'),
     ],
     hiddenimports=[
         'engineio.async_drivers.threading',
@@ -22,6 +24,15 @@ a = Analysis(
         'can.interfaces.vector',
         'can.interfaces.virtual',
         'serial',
+        # new app (issue #165): FastAPI/uvicorn backend, pywebview window (loaded lazily)
+        'pyx2cscope.app.server',
+        'pyx2cscope.app.launcher',
+        'uvicorn.logging',
+        'uvicorn.loops.auto',
+        'uvicorn.protocols.http.auto',
+        'uvicorn.protocols.websockets.auto',
+        'uvicorn.lifespan.on',
+        'webview',
     ],
     hookspath=[],
     hooksconfig={},

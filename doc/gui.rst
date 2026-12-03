@@ -40,6 +40,7 @@ See the following sections for details:
    :maxdepth: 1
 
    cli
+   app
    gui_qt
    gui_web
    scripting_scripts

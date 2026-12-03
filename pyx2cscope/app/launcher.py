@@ -32,6 +32,14 @@ def require(desktop: bool):
                          'Install it with:  pip install "pyx2cscope[app]"')
 
 
+class _ConnectionResetFilter(logging.Filter):
+    """Hide the asyncio error logged on Windows when the window closes its connections abruptly."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        exc = record.exc_info[1] if record.exc_info else None
+        return not isinstance(exc, ConnectionResetError)
+
+
 def _free_port(host: str) -> int:
     with socket.socket() as s:
         s.bind((host, 0))
@@ -131,6 +139,7 @@ def run_desktop(elf: Optional[str] = None, serial_port: Optional[str] = None, se
 
     from pyx2cscope.app.server import create_app
 
+    logging.getLogger("asyncio").addFilter(_ConnectionResetFilter())
     core = _make_core(True, None)
     app = create_app(core, restore_last=not session and not elf)
     port = _free_port(DESKTOP_HOST)

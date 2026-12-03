@@ -67,9 +67,12 @@
     if (!folder) return [];
     const parts: { name: string; path: string }[] = [];
     let current = folder;
-    while (current) {
+    const seen = new Set<string>();
+    while (current && !seen.has(current)) {
+      seen.add(current);
       parts.unshift({ name: basename(current) || current, path: current });
-      const up = dirname(current);
+      let up = dirname(current);
+      if (/^[A-Za-z]:$/.test(up)) up += "\\";      // "C:" is the drive root "C:\"
       if (!up || up === current) break;
       current = up;
     }
@@ -82,7 +85,7 @@
     <div class="dim note">Files on the computer that runs pyX2Cscope (only the shared folders).</div>
     <div class="row crumbs">
       <button class="small" onclick={() => load("")} title="Shared folders"><Icon name="folder" size={14} /></button>
-      {#each crumbs as crumb (crumb.path)}
+      {#each crumbs as crumb, i (i)}
         <Icon name="chevron" size={12} />
         <button class="ghost small" onclick={() => load(crumb.path)}>{crumb.name}</button>
       {/each}
