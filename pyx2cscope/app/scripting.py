@@ -1,4 +1,4 @@
-"""Runs user scripts like the Scripting tabs of the Qt and web GUIs (see AGENTS.md, "Writing scripts").
+"""Runs user scripts in the Script view of the app (see AGENTS.md, "Writing scripts that use X2CScope").
 
 The script runs with ``exec()`` in a worker thread and gets the globals ``x2cscope`` (the app's live
 instance or None), ``stop_requested``, ``__name__ == "__main__"`` and ``__file__``. Its ``print()`` output

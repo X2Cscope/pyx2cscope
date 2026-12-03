@@ -1,38 +1,41 @@
-Graphical User Interfaces
-=========================
+Graphical User Interface
+========================
 
-pyX2Cscope ships with two ready-to-use graphical interfaces: a **Qt desktop
-application** and a **Web interface** built on Flask.  Both expose the same
-core functionality — connecting to a target, reading and writing variables,
-recording scope data, and running Python scripts — but they are designed for
-different use cases and deployment scenarios.
+pyX2Cscope ships with one graphical interface, the **pyX2Cscope app** (see
+:doc:`app`).  It connects to a target, reads and writes variables, records
+scope and stream data, shows a dashboard and runs Python scripts.  The same
+app runs in its own desktop window or is served to browsers.
 
 .. list-table::
    :widths: 20 40 40
    :header-rows: 1
 
    * -
-     - Qt GUI
-     - Web GUI
+     - Desktop window
+     - Browser
    * - **Best for**
      - Desktop / laptop, single user
      - Remote access, shared setups, headless machines
    * - **How to start**
      - ``python -m pyx2cscope``
-     - ``python -m pyx2cscope -w``
+     - ``python -m pyx2cscope -w`` (port 5000, ``-wp`` to change)
    * - **Access**
-     - Native window on the local machine
-     - Any browser, including phones and tablets on the same network
-   * - **Scripting**
-     - Built-in editor, output in a dedicated tab
-     - Browser-based editor, output streamed via WebSocket
+     - Own window on the local machine
+     - Any browser: ``http://<host>:5000/``, including phones and tablets
+   * - **Files**
+     - Native file dialogs, files of this computer
+     - Built-in file browser of the folders the server shares (``--root``)
    * - **Standalone exe**
      - ``pyX2Cscope.exe`` (default)
      - ``pyX2Cscope.exe -w``
 
-Both interfaces are also examples of how to build your own custom GUI on top
-of the pyX2Cscope API — the source code is part of the package and can be
-used as a starting point.
+With ``--host 0.0.0.0`` the server is reachable from other computers, which
+then need the access token (see :ref:`app-remote-access`).  Clients on the same
+computer need none.
+
+The app is also an example of how to build your own GUI on top of the
+pyX2Cscope API - the backend (``pyx2cscope/app``) has no web code and its REST
+API is documented at ``/docs``.
 
 See the following sections for details:
 
@@ -41,7 +44,5 @@ See the following sections for details:
 
    cli
    app
-   gui_qt
-   gui_web
    scripting_scripts
    vscode

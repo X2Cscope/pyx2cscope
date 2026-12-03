@@ -38,7 +38,7 @@ source .venv\bin\activate
 pip install -e ".[dev,docs,build]"
 ```
 
-The `dev` and `build` extras include `gui` (both GUIs), which the tests and the
+The `dev` and `build` extras include `app` (the pyX2Cscope app), which the tests and the
 executable need. The core library (`x2cscope`, `parser`, `variable`, `utils`) must not import any of
 the optional packages; `tests/test_optional_dependencies.py` checks this.
 
@@ -70,7 +70,7 @@ pyinstaller --noconfirm .\pyx2cscope_win.spec
 
 ## Creating artifacts to upload to Github release page
 This script will execute the pyinstaller command listed above,
-include the script file to start the web interface, zip
+include the script file to start the app in browser mode, zip
 the contents of the dist folder and add the whell file
 available on pypi in the dist folder.
 

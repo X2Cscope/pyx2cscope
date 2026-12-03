@@ -1,4 +1,4 @@
-"""The core library must work without the optional GUI and scripting packages (issue #148).
+"""The core library must work without the packages of the app and of the examples (issue #148).
 
 Each test runs in a subprocess where the optional packages are blocked, so it checks the real
 import graph even when the test environment has them installed.
@@ -11,11 +11,9 @@ import textwrap
 
 import pytest
 
-from pyx2cscope.gui import GUI_REQUIREMENTS
 from tests import data
 
-OPTIONAL_PACKAGES = ["PyQt5", "pyqtgraph", "numpy", "matplotlib", "flask", "flask_socketio", "pandas",
-                     "fastapi", "uvicorn", "webview"]
+OPTIONAL_PACKAGES = ["numpy", "matplotlib", "pandas", "fastapi", "uvicorn", "webview"]
 ELF_FILE = os.path.join(os.path.dirname(data.__file__), "qspin_foc_same54.elf")
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -34,7 +32,7 @@ def run_blocked(code: str) -> subprocess.CompletedProcess:
 def test_core_works_without_optional_packages():
     """X2CScope, the parser, the variables, utils and the CLI import and parse an ELF."""
     result = run_blocked(f"""
-        import pyx2cscope, pyx2cscope.__main__, pyx2cscope.gui, pyx2cscope.utils
+        import pyx2cscope, pyx2cscope.__main__, pyx2cscope.utils, pyx2cscope.app
         from pyx2cscope.x2cscope import TriggerConfig, X2CScope
         from pyx2cscope.parser.generic_parser import GenericParser
         from pyx2cscope.variable.variable_factory import VariableFactory
@@ -47,32 +45,18 @@ def test_core_works_without_optional_packages():
 
 
 def test_cli_help_works_without_optional_packages():
-    """pyx2cscope --help does not need any GUI package."""
+    """pyx2cscope --help does not need the packages of the app."""
     result = run_blocked("""
-        import sys
         from pyx2cscope.__main__ import main
-        sys.argv = ["pyx2cscope", "--help"]
         main(["--help"])
     """)
     assert result.returncode == 0, result.stderr
     assert "usage" in result.stdout.lower()
 
 
-def test_missing_gui_packages_give_install_hint():
-    """Starting a GUI without its packages stops with the matching pip install hint."""
-    for gui, flag in (("qt", ""), ("web", ', "-w"')):
-        result = run_blocked(f"""
-            from pyx2cscope.__main__ import main
-            main(["-e", {ELF_FILE!r}{flag}])
-        """)
-        assert result.returncode != 0
-        assert f'pip install "pyx2cscope[{gui}]"' in result.stderr
-        assert GUI_REQUIREMENTS[gui][0] in result.stderr
-
-
 def test_missing_app_packages_give_install_hint():
-    """Starting the new app without its packages stops with the pip install hint of [app]."""
-    for flags in ('"--app"', '"--app", "-w"', '"--dashboard"'):
+    """Starting the app without its packages stops with the pip install hint of [app]."""
+    for flags in ("", '"-w"', '"--dashboard"'):
         result = run_blocked(f"""
             from pyx2cscope.__main__ import main
             main([{flags}])
@@ -82,10 +66,9 @@ def test_missing_app_packages_give_install_hint():
 
 
 def test_missing_packages_reports_nothing_when_installed():
-    """With the dev extra both GUIs are installed and nothing is reported missing."""
-    for package in ("PyQt5", "pyqtgraph", "numpy", "flask", "flask_socketio"):
+    """With the dev extra the app is installed and nothing is reported missing."""
+    for package in ("fastapi", "uvicorn", "numpy", "webview"):
         pytest.importorskip(package)  # skipped in a core-only environment
-    from pyx2cscope.gui import missing_packages
+    from pyx2cscope.app import missing_packages
 
-    assert missing_packages("qt") == []
-    assert missing_packages("web") == []
+    assert missing_packages(desktop=True) == []

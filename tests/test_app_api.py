@@ -63,7 +63,8 @@ def core(tmp_path):
 @pytest.fixture
 def client(core):
     """A test client of the API."""
-    with TestClient(create_app(core, static_dir=core.files.roots[0] / "nostatic")) as client:
+    # a loopback-only server accepts only loopback host names (the default "testserver" is refused)
+    with TestClient(create_app(core, static_dir=core.files.roots[0] / "nostatic"), base_url="http://localhost") as client:
         yield client
 
 
@@ -136,7 +137,7 @@ def test_watch_list_and_events(connected):
     connected.post("/api/watch/items", json={"name": "speed", "scaling": 2.0, "offset": 1.0})
     connected.post("/api/watch/items", json={"name": "buf"})
     connected.patch("/api/watch/items", json={"name": "buf", "live": False})
-    with connected.websocket_connect("/ws") as ws:
+    with connected.websocket_connect("ws://localhost/ws") as ws:
         topics = {}
         for _ in range(30):
             message = json.loads(ws.receive_text())
@@ -188,7 +189,7 @@ def test_scope_config_rejects_more_than_eight_channels(connected):
 
 def test_stream_binary_messages_and_export(connected, core, tmp_path):
     """The stream samples arrive as binary messages and can be exported."""
-    with connected.websocket_connect("/ws") as ws:
+    with connected.websocket_connect("ws://localhost/ws") as ws:
         ws.send_text(json.dumps({"type": "subscribe", "topics": ["stream"]}))
         time.sleep(0.1)
         r = connected.post("/api/stream/start", json={"channels": [{"name": "speed"}, {"name": "gain"}]})

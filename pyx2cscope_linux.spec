@@ -5,17 +5,12 @@ a = Analysis(
     pathex=[],
     binaries=[],
     datas=[
-        ('pyx2cscope/gui/web/static', 'pyx2cscope/gui/web/static'),
-        ('pyx2cscope/gui/web/templates', 'pyx2cscope/gui/web/templates'),
-        ('pyx2cscope/gui/img', 'pyx2cscope/gui/img'),
-        ('pyx2cscope/gui/resources', 'pyx2cscope/gui/resources'),
-        # new app (issue #165): built frontend
+        # the app: built frontend, icon, template of new scripts
         ('pyx2cscope/app/static', 'pyx2cscope/app/static'),
+        ('pyx2cscope/app/img', 'pyx2cscope/app/img'),
+        ('pyx2cscope/app/resources', 'pyx2cscope/app/resources'),
     ],
     hiddenimports=[
-        'engineio.async_drivers.threading',
-        'engineio.async_server',
-        'engineio.async_socket',
         'can',
         'can.interfaces',
         'can.interfaces.socketcan',
@@ -24,7 +19,7 @@ a = Analysis(
         'can.interfaces.vector',
         'can.interfaces.virtual',
         'serial',
-        # new app (issue #165): FastAPI/uvicorn backend, pywebview window (loaded lazily)
+        # the app: FastAPI/uvicorn backend, pywebview window (loaded lazily)
         'pyx2cscope.app.server',
         'pyx2cscope.app.launcher',
         'uvicorn.logging',
@@ -59,7 +54,7 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon=['pyx2cscope/gui/img/pyx2cscope.ico'],
+    icon=['pyx2cscope/app/img/pyx2cscope.ico'],
 )
 coll = COLLECT(
     exe,

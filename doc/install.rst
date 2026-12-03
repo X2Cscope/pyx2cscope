@@ -9,14 +9,14 @@ pyX2Cscope currently supports Python ``3.10`` to ``3.15``.
 
    python -m venv .venv
    .venv\Scripts\activate
-   pip install "pyx2cscope[gui]"
+   pip install "pyx2cscope[app]"
 
 Optional features
 -----------------
 
 ``pip install pyx2cscope`` installs only the library: the ``X2CScope`` class, the ELF parser and the
 serial, CAN and TCP/IP interfaces. That is all you need for scripts, automated tests and your own user
-interfaces. The GUIs and plotting packages are optional extras:
+interfaces. The app and plotting packages are optional extras:
 
 .. list-table::
    :header-rows: 1
@@ -25,21 +25,20 @@ interfaces. The GUIs and plotting packages are optional extras:
      - Adds
    * - ``pip install pyx2cscope``
      - Library only
-   * - ``pip install "pyx2cscope[qt]"``
-     - Qt desktop GUI (PyQt5, pyqtgraph, numpy)
-   * - ``pip install "pyx2cscope[web]"``
-     - Web GUI (Flask, Flask-SocketIO)
+   * - ``pip install "pyx2cscope[app]"``
+     - The pyX2Cscope app, desktop window and browser (FastAPI, uvicorn, numpy, pywebview), see :doc:`app`
    * - ``pip install "pyx2cscope[examples]"``
      - numpy, matplotlib and pandas: everything the scripts in ``pyx2cscope/examples`` need, and
        plotting in your own scripts
-   * - ``pip install "pyx2cscope[gui]"``
-     - Both GUIs
 
-Extras can be combined, e.g. ``pip install "pyx2cscope[web,examples]"`` (used by the Raspberry Pi
-installer). Starting a GUI whose extra is not installed stops with the ``pip install`` command to run.
+The former extras ``[gui]``, ``[qt]`` and ``[web]`` are kept as aliases of ``[app]``, so existing install
+commands keep working.
+
+Extras can be combined, e.g. ``pip install "pyx2cscope[app,examples]"`` (used by the Raspberry Pi
+installer). Starting the app without its extra stops with the hint ``pip install "pyx2cscope[app]"``.
 The quotes keep shells such as zsh from interpreting the brackets.
 
-The standalone executable always contains both GUIs, numpy and matplotlib, as before; nothing changes for its users.
+The standalone executable always contains the app and matplotlib.
 Other packages a script needs, such as ``pandas`` or ``scipy``, are added with ``pyX2Cscope.exe --install``
 (see :doc:`cli`).
 

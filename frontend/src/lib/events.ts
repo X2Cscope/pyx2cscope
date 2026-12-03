@@ -6,6 +6,7 @@ export type BinaryHandler = (data: ArrayBuffer) => void;
 
 const RECONNECT_MIN_MS = 300;
 const RECONNECT_MAX_MS = 5000;
+const WS_CLOSE_UNAUTHORIZED = 4401;
 
 export class EventSocket {
   private ws: WebSocket | null = null;
@@ -52,10 +53,14 @@ export class EventSocket {
         for (const handler of this.binaryHandlers) handler(event.data as ArrayBuffer);
       }
     };
-    ws.onclose = () => {
+    ws.onclose = (event) => {
       this.onOpenChange(false);
       this.ws = null;
       if (this.closed) return;
+      if (event.code === WS_CLOSE_UNAUTHORIZED) {
+        location.reload();      // shows the login page of the server
+        return;
+      }
       setTimeout(() => this.connect(), this.delay);
       this.delay = Math.min(RECONNECT_MAX_MS, this.delay * 2);
     };

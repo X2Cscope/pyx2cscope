@@ -19,7 +19,7 @@ It allows user to:
 * Record and Plot fast, continuous signals from the target firmware
 * Implement Automated Unit Tests (TDD) and HIL tests for embedded development
 * Record data in run-time for AI models
-* Implement custom user interface, dashboards (QT, Tkinter, Web)
+* Implement custom user interface, dashboards (the built-in app, or your own with Qt, Tkinter, web frameworks)
 
 .. image:: images/overview.gif
    :width: 420
@@ -27,7 +27,7 @@ It allows user to:
    :align: center
 
 
-Following you will find specific information about Installation, API, GUIs, and Firmware implementation.
+Following you will find specific information about Installation, API, the app, and Firmware implementation.
 See the section examples to check some of the usages you may get by pyX2Cscope.
 
 .. toctree::

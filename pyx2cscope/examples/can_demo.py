@@ -4,7 +4,7 @@ import time
 from pyx2cscope.utils import get_can_config, get_elf_file_path
 from pyx2cscope.x2cscope import X2CScope
 
-# Check if x2cscope was injected by the Scripting tab, otherwise create our own
+# Check if x2cscope was injected by the Script view, otherwise create our own
 owns_connection = globals().get("x2cscope") is None
 if owns_connection:
     # Get configuration from config.ini
@@ -15,7 +15,7 @@ if owns_connection:
         **can_config # Unpacks all CAN parameters
     )
 
-# Get stop_requested function if running from Scripting tab, otherwise use a dummy
+# Get stop_requested function if running from the Script view, otherwise use a dummy
 stop_requested = globals().get("stop_requested", lambda: False)
 
 # Connect to the device

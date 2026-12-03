@@ -2,6 +2,7 @@
 
 import logging
 import socket
+import sys
 import threading
 import time
 import webbrowser
@@ -71,11 +72,11 @@ def _make_core(desktop: bool, roots: Optional[Sequence[str]]):
 
 def run_server(host: str = "localhost", port: int = 5000, roots: Optional[Sequence[str]] = None,
                elf: Optional[str] = None, serial_port: Optional[str] = None, session: Optional[str] = None,
-               open_browser: bool = False, dashboard: bool = False):
+               open_browser: bool = False, dashboard: bool = False, token: Optional[str] = None):
     """Serve the application to browsers until Ctrl+C.
 
     Args:
-        host: Address to listen on; ``0.0.0.0`` accepts other devices (they can run scripts!).
+        host: Address to listen on; ``0.0.0.0`` accepts other devices, which need the access token.
         port: TCP port.
         roots: Folders the file browser shares (default: home and working folder).
         elf: Variable file to load at start.
@@ -83,17 +84,37 @@ def run_server(host: str = "localhost", port: int = 5000, roots: Optional[Sequen
         session: Session file to open (and connect) at start.
         open_browser: Open the default browser.
         dashboard: Open the dashboard instead of the main page in the browser.
+        token: Access token for other devices (default: environment variable or the stored token).
     """
     require(desktop=False)
     import uvicorn
 
+    from pyx2cscope.app import auth
     from pyx2cscope.app.server import create_app
+    from pyx2cscope.app.sessions import config_dir
 
+    loopback_only = auth.host_is_loopback(host)
+    access_token = None
+    path = "/dashboard" if dashboard else "/"
+    if not loopback_only:
+        try:
+            access_token, source = auth.load_or_create_token(config_dir(), token)
+        except ValueError as e:
+            raise SystemExit(f"pyX2Cscope: {e}") from e
     core = _make_core(False, roots)
-    app = create_app(core, restore_last=not session and not elf)
+    app = create_app(core, restore_last=not session and not elf, token=access_token, loopback_only=loopback_only)
     _startup_actions(core, elf, serial_port, session)
-    url = f"http://{'localhost' if host in ('0.0.0.0', '::') else host}:{port}/{'dashboard' if dashboard else ''}"
-    print(f"pyX2Cscope app: {url}  (API documentation: {url.rstrip('/').rsplit('/dashboard', 1)[0]}/docs)")
+    local = "localhost" if not loopback_only else host
+    url = f"http://{local}:{port}{path}"
+    print(f"pyX2Cscope app: {url}  (API documentation: http://{local}:{port}/docs)")
+    if access_token:
+        where = {"option": "--token", "environment": auth.TOKEN_ENV,
+                 "file": auth.config_token_file(config_dir()), "new": auth.config_token_file(config_dir())}[source]
+        print(f"Other devices need the access token ({where}):\n  {access_token}")
+        for address in auth.access_urls(host, port, access_token, path):
+            print(f"  {address}")
+        print("Anyone with the token can write target variables and run Python scripts on this computer.")
+    sys.stdout.flush()   # stdout of a service is a pipe (journal): show the token right away
     if open_browser:
         threading.Timer(1.0, webbrowser.open, args=(url,)).start()
     uvicorn.run(app, host=host, port=port, log_level="warning")

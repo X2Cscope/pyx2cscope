@@ -4,11 +4,11 @@ import time
 from pyx2cscope.utils import get_elf_file_path, get_host_address
 from pyx2cscope.x2cscope import X2CScope
 
-# Check if x2cscope was injected by the Scripting tab, otherwise create our own
+# Check if x2cscope was injected by the Script view, otherwise create our own
 if globals().get("x2cscope") is None:
     x2cscope = X2CScope(host=get_host_address(), elf_file=get_elf_file_path())
 
-# Get stop_requested function if running from Scripting tab, otherwise use a dummy
+# Get stop_requested function if running from the Script view, otherwise use a dummy
 stop_requested = globals().get("stop_requested", lambda: False)
 
 phase_current = x2cscope.get_variable("my_counter")

@@ -24,6 +24,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 import pyx2cscope
+from pyx2cscope.app.auth import AccessControl
 from pyx2cscope.app.core import AppCore
 from pyx2cscope.app.dashboard import NotArmedError
 from pyx2cscope.app.device import NotConnectedError, UnknownVariableError, json_value
@@ -132,16 +133,22 @@ def _error(status: int, exc: Exception) -> JSONResponse:
     return JSONResponse(status_code=status, content={"detail": message or type(exc).__name__})
 
 
-def create_app(core: AppCore, static_dir: Optional[Path] = None, restore_last: bool = False) -> FastAPI:
+def create_app(core: AppCore, static_dir: Optional[Path] = None, restore_last: bool = False,
+               token: Optional[str] = None, loopback_only: bool = True) -> FastAPI:
     """Create the FastAPI application for a backend.
 
     Args:
         core: The backend.
         static_dir: Folder of the built frontend (default ``pyx2cscope/app/static``).
         restore_last: Load the session of the last run at startup.
+        token: Access token for clients on other computers (see :mod:`pyx2cscope.app.auth`).
+        loopback_only: The server listens only on loopback addresses; False needs a token.
 
     Returns:
         FastAPI: The application, to be run with uvicorn.
+
+    Raises:
+        ValueError: If ``loopback_only`` is False and there is no token.
     """
     static_dir = Path(static_dir or STATIC_DIR)
 
@@ -176,6 +183,7 @@ def create_app(core: AppCore, static_dir: Optional[Path] = None, restore_last: b
     _routes_dashboard(app, core)
     _routes_events(app, core)
     _routes_frontend(app, static_dir)
+    app.add_middleware(AccessControl, token=token, loopback_only=loopback_only)
     return app
 
 
@@ -379,10 +387,10 @@ def _routes_scripts(app: FastAPI, core: AppCore):
 
     @app.get("/api/script/template", tags=["scripts"])
     def script_template():
-        """The template for a new script (same as the Scripting tabs of the Qt and web GUIs)."""
+        """The template for a new script."""
         from importlib import resources
 
-        source = resources.files("pyx2cscope.gui.resources").joinpath("script_template.py").read_text(encoding="utf-8")
+        source = resources.files("pyx2cscope.app.resources").joinpath("script_template.py").read_text(encoding="utf-8")
         return {"source": source}
 
     @app.get("/api/script/file", tags=["scripts"])

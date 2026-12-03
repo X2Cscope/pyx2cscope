@@ -12,7 +12,7 @@ Binary message (little-endian), topic ``stream``::
     time   n x float64                         seconds since the start of the stream
     values nch x n x float64                   channel after channel
 
-The backend also records the stream (:class:`~pyx2cscope.gui.stream_recorder.StreamRecorder`), so a
+The backend also records the stream (:class:`~pyx2cscope.app.recorder.StreamRecorder`), so a
 recording can be exported to a file on the machine that runs pyX2Cscope.
 """
 
@@ -135,7 +135,7 @@ class StreamService:
             RuntimeError: If the firmware cannot stream.
             ValueError: If the channels are invalid.
         """
-        from pyx2cscope.gui.stream_recorder import StreamRecorder
+        from pyx2cscope.app.recorder import StreamRecorder
 
         self.stop()
         names = [c["name"] for c in channels]

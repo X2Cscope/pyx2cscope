@@ -9,7 +9,7 @@ The pyx2cscope Python package communicates with X2Cscope enabled firmwares runni
   - Record and Plot fast, continuous signals from the target firmware
   - Implement Automated Unit Tests (TDD) and HIL tests for embedded development
   - Record data in run-time for AI models
-  - Implement custom user interface, dashboards for embedded applications (QT, Tkinter, Web)
+  - Implement custom user interface, dashboards for embedded applications (the built-in app, or your own with Qt, Tkinter, web frameworks)
 
 Detailed documentation is hosted at GitHub.io:
 [https://x2cscope.github.io/pyx2cscope/](https://x2cscope.github.io/pyx2cscope/)
@@ -22,7 +22,7 @@ Create a virtual environment and install pyx2cscope using the following commands
 ```
 python -m venv .venv
 .venv\Scripts\activate
-pip install "pyx2cscope[gui]"
+pip install "pyx2cscope[app]"
 ```
 
 ### Install options
@@ -32,33 +32,34 @@ pyX2Cscope is split into the library and optional extras. Install only what you 
 | You want to | Install | Adds |
 |---|---|---|
 | Write scripts, automated tests or your own GUI | `pip install pyx2cscope` | Library only: X2CScope class, ELF parser, serial/CAN/TCP interfaces |
-| Use the Qt desktop GUI | `pip install "pyx2cscope[qt]"` | PyQt5, pyqtgraph, numpy |
-| Use the web GUI (browser, Raspberry Pi) | `pip install "pyx2cscope[web]"` | Flask, Flask-SocketIO |
-| Use both GUIs | `pip install "pyx2cscope[gui]"` | `qt` + `web` |
+| Use the pyX2Cscope app (desktop window or browser, Raspberry Pi) | `pip install "pyx2cscope[app]"` | FastAPI, uvicorn, numpy, pywebview |
 | Run the scripts in `pyx2cscope/examples` or plot in your scripts | `pip install "pyx2cscope[examples]"` | numpy, matplotlib, pandas |
 
-- Extras can be combined, e.g. `pip install "pyx2cscope[web,examples]"`.
+- The former extras `[gui]`, `[qt]` and `[web]` are kept as aliases of `[app]`.
+- Extras can be combined, e.g. `pip install "pyx2cscope[app,examples]"`.
 - Keep the quotes: shells such as zsh or PowerShell would otherwise interpret the brackets.
-- Starting a GUI whose extra is missing stops with the `pip install` command to run, e.g.
-  `pip install "pyx2cscope[qt]"`. `pyx2cscope --help`, `--version` and `--vscode-task` work with the
-  library alone.
-- The standalone executable (`pyX2Cscope.exe`) needs no install: it contains both GUIs, numpy and
-  matplotlib. Add other packages for scripts with `pyX2Cscope.exe --install <package>`.
+- Starting the app without its extra stops with the hint `pip install "pyx2cscope[app]"`.
+  `pyx2cscope --help`, `--version` and `--vscode-task` work with the library alone.
+- The standalone executable (`pyX2Cscope.exe`) needs no install: it contains the app and matplotlib.
+  Add other packages for scripts with `pyX2Cscope.exe --install <package>`.
 
 Building your own GUI? [`pyx2cscope/examples/minimal_gui.py`](pyx2cscope/examples/minimal_gui.py) is a
 small Tkinter starting point that runs with the library alone.
 
-## Start GUI
+## Start the app
 
-To execute the Qt version (needs `[qt]` or `[gui]`), type:
+To open the app in its own desktop window (needs `[app]`), type:
 ```
    pyx2cscope
 ```
-To execute the Browser based version (needs `[web]` or `[gui]`), type:
+To serve the same app to browsers on http://localhost:5000, type:
 
 ```
    pyx2cscope -w
 ```
+
+With `--host 0.0.0.0` other computers can connect; they need the access token the server prints at start
+(see the [app documentation](https://x2cscope.github.io/pyx2cscope/app.html)).
 
 ## Basic scripting
 

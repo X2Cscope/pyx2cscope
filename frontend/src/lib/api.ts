@@ -9,6 +9,8 @@ export class ApiError extends Error {
   }
 }
 
+const HTTP_UNAUTHORIZED = 401;
+
 type Query = Record<string, string | number | boolean | undefined | null>;
 
 function url(path: string, query?: Query): string {
@@ -31,6 +33,10 @@ async function request<T>(method: string, path: string, body?: unknown, query?: 
     (init.headers as Record<string, string>)["Content-Type"] = "application/json";
   }
   const response = await fetch(url(path, query), init);
+  if (response.status === HTTP_UNAUTHORIZED) {
+    // the access token is no longer valid: the page reload shows the login page of the server
+    location.reload();
+  }
   const text = await response.text();
   let data: unknown = null;
   try {

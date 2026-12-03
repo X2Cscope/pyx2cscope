@@ -15,7 +15,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any, Callable, Dict, Iterator, List, Optional
 
 from pyx2cscope.app.events import EventBus
-from pyx2cscope.gui.search import search_names
+from pyx2cscope.app.search import search_names
 
 INTERFACES = ("serial", "tcp", "can")
 DEFAULT_BAUD_RATE = 115200

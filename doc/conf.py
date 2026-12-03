@@ -41,7 +41,9 @@ extensions = [
 autoapi_dirs = ["../pyx2cscope"]
 autoapi_ignore = [
     "*/examples/*",
-    "*/gui/*",  # For now, we ignore this
+    "*/gui/*",  # leftovers of the removed Qt/Flask GUIs in local checkouts
+    "*/app/resources/*",  # template of new scripts, not API
+    "*/app/static/*",
 ]
 
 suppress_warnings = [

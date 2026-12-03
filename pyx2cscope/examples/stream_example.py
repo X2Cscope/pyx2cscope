@@ -1,7 +1,7 @@
 """Stream scope channels continuously and save them to a CSV file.
 
 Needs firmware with scope streaming (X2Cscope library with X2Cscope_EnableStreaming()). Runs unchanged
-as a plain Python program and in the Scripting tab of the Qt and web GUIs.
+as a plain Python program and in the Script view of the pyX2Cscope app.
 
 The ELF file and the connection (COM port or IP address) are read from config.ini.
 """

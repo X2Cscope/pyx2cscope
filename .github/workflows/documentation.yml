@@ -96,22 +96,6 @@ jobs:
       with:
         python-version: "3.12"
 
-    - name: Install system dependencies for Qt
-      run: |
-        sudo apt-get update
-        sudo apt-get install -y \
-          libxkbcommon-x11-0 \
-          libxcb-icccm4 \
-          libxcb-image0 \
-          libxcb-keysyms1 \
-          libxcb-randr0 \
-          libxcb-render-util0 \
-          libxcb-xinerama0 \
-          libxcb-xfixes0 \
-          libegl1 \
-          libgl1 \
-          xvfb
-
     - name: Install dependencies
       run: |
         python -m pip install --upgrade pip
@@ -124,13 +108,7 @@ jobs:
       run: pip install --no-deps -e ./mchplnet
 
     - name: Run tests
-      env:
-        QT_QPA_PLATFORM: offscreen
-        DISPLAY: ":99.0"
-      run: |
-        Xvfb :99 -screen 0 1024x768x24 &
-        sleep 2
-        pytest -v
+      run: pytest -v
 
   # pyX2Cscope against simulated devices built from every supported X2Cscope library version
   # (tests/firmware_sim, tests/test_firmware_compat.py).
@@ -181,22 +159,6 @@ jobs:
       with:
         python-version: ${{ matrix.python-version }}
 
-    - name: Install system dependencies for Qt
-      run: |
-        sudo apt-get update
-        sudo apt-get install -y \
-          libxkbcommon-x11-0 \
-          libxcb-icccm4 \
-          libxcb-image0 \
-          libxcb-keysyms1 \
-          libxcb-randr0 \
-          libxcb-render-util0 \
-          libxcb-xinerama0 \
-          libxcb-xfixes0 \
-          libegl1 \
-          libgl1 \
-          xvfb
-
     - name: Install dependencies
       run: |
         python -m pip install --upgrade pip
@@ -209,13 +171,7 @@ jobs:
       run: pip install --no-deps -e ./mchplnet
 
     - name: Run tests
-      env:
-        QT_QPA_PLATFORM: offscreen
-        DISPLAY: ":99.0"
-      run: |
-        Xvfb :99 -screen 0 1024x768x24 &
-        sleep 2
-        pytest -v
+      run: pytest -v
 
   docs:
     runs-on: ubuntu-latest
