@@ -13,11 +13,16 @@
   let output: HTMLPreElement | undefined = $state();
   let loadedSessionScript = "";
 
-  // open the script of the session once it is known
+  // open the script of the session once it is known; a session without a script closes the editor's file
   $effect(() => {
-    const sessionScript = app.script?.session_script ?? "";
-    if (sessionScript && sessionScript !== loadedSessionScript && sessionScript !== path && source === saved) {
-      loadedSessionScript = sessionScript;
+    if (!app.script) return;
+    const sessionScript = app.script.session_script ?? "";
+    if (sessionScript === loadedSessionScript || source !== saved) return;
+    loadedSessionScript = sessionScript;
+    if (!sessionScript) {
+      path = "";
+      source = saved = "";
+    } else if (sessionScript !== path) {
       load(sessionScript, true);
     }
   });

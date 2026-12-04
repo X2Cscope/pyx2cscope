@@ -72,6 +72,8 @@ export interface ScopeChannel {
   gain: number;
   offset: number;
   visible: boolean;
+  /** CSS colour of the trace; empty uses the default colour of the channel slot. */
+  color?: string;
 }
 
 export interface TriggerSettings {
@@ -127,13 +129,22 @@ export interface ScriptState {
   session_script?: string;
 }
 
+export interface WidgetVar {
+  name: string;
+  sfr: boolean;
+  label: string;
+  color: string;
+}
+
 export interface Widget {
   id: string;
+  /** Variable of single-variable widgets; empty for text, group, picture, scope and multi-variable widgets. */
   name: string;
   sfr: boolean;
   kind: string;
   label: string;
   unit: string;
+  /** Grid cells (grid layout) or pixels (free layout). */
   x: number;
   y: number;
   w: number;
@@ -143,14 +154,37 @@ export interface Widget {
   step: number | null;
   ramp_rate: number;
   writable: boolean;
+  /** Variables of multi-trend, X-Y plot and data logger. */
+  vars: WidgetVar[];
+  /** Settings of the widget type (see dashboard/registry.ts). */
+  props: Record<string, any>;
+}
+
+export interface LoggerStatus {
+  running: boolean;
+  paused: boolean;
+  path: string;
+  samples: number;
+  skipped: number;
+  error: string;
+  started: number | null;
+}
+
+export interface DashboardCanvas {
+  width: number;
+  height: number;
+  snap: number;
 }
 
 export interface DashboardState {
   poll_s: number;
+  layout: "grid" | "free";
+  canvas: DashboardCanvas;
   widgets: Widget[];
   armed: boolean;
   changed: string[];
   ramping: string[];
+  loggers: Record<string, LoggerStatus>;
 }
 
 export interface RecentSession {
@@ -185,6 +219,41 @@ export interface RemoteStatus {
   main_is_external: boolean;
   urls: string[];
   local?: boolean;
+}
+
+export interface ProgramSettings {
+  hex_file: string;
+  device: string;
+  tool: string;
+  serial: string;
+  supply_power: boolean;
+  /** Volts (ipecmd only); 0 = default voltage of the device. */
+  supply_voltage: number;
+}
+
+export interface ProgramState {
+  running: boolean;
+  ok: boolean | null;
+  exit_code: number | null;
+  backend: string;
+  message: string;
+  started: number | null;
+  finished: number | null;
+}
+
+export interface ProgramInfo {
+  settings: ProgramSettings;
+  defaults: { hex_file: string; device: string; tool: string; source: string };
+  effective: ProgramSettings;
+  tools: { backend: "auto" | "mplab" | "ipecmd"; active: "mplab" | "ipecmd" | ""; mplab: string; ipecmd: string; mplab_configured: string;
+    ipecmd_configured: string; available: boolean };
+  state: ProgramState;
+}
+
+export interface ConnectedTool {
+  name: string;
+  id: string;
+  serial: string;
 }
 
 export interface AppInfo {

@@ -1,6 +1,8 @@
 <script lang="ts">
-  // Dashboard: its own page (/dashboard) on the same backend. Edit mode arranges the tiles on a grid,
-  // run mode is fixed and touch-friendly. Writes need Arm; Restore writes the old values back.
+  // Dashboard: its own page (/dashboard) on the same backend. Two layouts: a 12-column grid (also for
+  // phones) or a free canvas in pixels (widgets on top of an SVG picture). Edit mode: add widgets from
+  // the palette, select (click, Ctrl+click, drag a frame), move, resize, align, undo, copy and paste.
+  // Run mode is fixed and touch-friendly. Writes need Arm; Restore writes the old values back.
   import { onMount } from "svelte";
   import FileBrowser from "../components/FileBrowser.svelte";
   import Icon from "../components/Icon.svelte";
@@ -8,108 +10,526 @@
   import Toasts from "../components/Toasts.svelte";
   import VariablePicker from "../components/VariablePicker.svelte";
   import { api, errorText } from "../lib/api";
-  import { describe } from "../lib/describe.svelte";
   import { basename, dirname, pickFile } from "../lib/files.svelte";
   import { pickVariables } from "../lib/picker.svelte";
-  import { app, applyTheme, onEvent, startApp, theme, toast, valueKey } from "../lib/state.svelte";
-  import type { Widget } from "../lib/types";
+  import { app, applyTheme, onEvent, startApp, theme, toast } from "../lib/state.svelte";
+  import type { DashboardCanvas, Widget } from "../lib/types";
+  import { addValues } from "./history.svelte";
+  import { BACKGROUND_KINDS, CATEGORIES, createWidget, newId, WIDGET_TYPES, type WidgetType, widgetType } from "./registry";
+  import WidgetSettings from "./WidgetSettings.svelte";
   import WidgetTile from "./WidgetTile.svelte";
 
   const COLUMNS = 12;
   const ROW_PX = 84;
   const GAP_PX = 10;
-  const HISTORY = 240;
-  const KINDS = ["auto", "bool", "enum", "bits", "int", "float", "gauge", "trend", "array", "label"];
+  const PAD_PX = 16;
+  const DRAG_THRESHOLD_PX = 3;
+  const UNDO_LIMIT = 100;
+  const COALESCE_MS = 1200;
+  const CLIPBOARD_KEY = "pyx2cscope-dashboard-clipboard";
+  const MIN_FREE_PX = 24;
+
+  type Layout = "grid" | "free";
+  interface Snapshot { widgets: Widget[]; layout: Layout; canvas: DashboardCanvas; poll_s: number }
 
   let editing = $state(false);
   let currentTheme = $state(theme());
-  let settings = $state<Widget | null>(null);
-  let grid: HTMLDivElement | undefined = $state();
-  let history = $state<Record<string, number[]>>({});
-  let drag: { id: string; mode: "move" | "resize"; startX: number; startY: number; orig: Widget } | null = null;
-  let layout = $state<Widget[]>([]);
+  let widgets = $state<Widget[]>([]);
+  let mode = $state<Layout>("grid");
+  let canvas = $state<DashboardCanvas>({ width: 1280, height: 800, snap: 10 });
+  let pollS = $state(0.1);
   let synced = "";
+  let selected = $state<string[]>([]);
+  let primary = $state<string | null>(null);
+  let settingsFor = $state<Widget | null>(null);
+  let paletteOpen = $state(false);
+  let layoutOpen = $state(false);
+  let area: HTMLDivElement | undefined = $state();
+  let areaWidth = $state(1200);
+  let band = $state<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
+  let dashboardFile = $state(localStorage.getItem("pyx2cscope-dashboard-file") ?? "");
+
+  // ---------------------------------------------------------------- backend sync
 
   onMount(() => {
-    startApp(["status", "settings", "dashboard_state", "dashboard_values", "error", "session"]).catch((e) => toast(errorText(e), "error"));
+    startApp(["status", "settings", "dashboard_state", "dashboard_values", "scope_state", "scope", "script_state", "script_output", "error", "session"])
+      .catch((e) => toast(errorText(e), "error"));
+    api.get("/api/dashboard/file").then((r) => { if (r.path) dashboardFile = r.path; }).catch(() => {});
     return onEvent((topic, data) => {
-      if (topic !== "dashboard_values") return;
-      for (const [key, v] of Object.entries(data.values as Record<string, any>)) {
-        if (typeof v !== "number") continue;
-        const h = history[key] ?? [];
-        h.push(v);
-        if (h.length > HISTORY) h.splice(0, h.length - HISTORY);
-        history[key] = h;
-      }
+      if (topic === "dashboard_values") addValues(data.time, data.values);
     });
   });
 
   $effect(() => {
-    const widgets = app.dashboard?.widgets;
-    if (!widgets) return;
-    const key = JSON.stringify(widgets);
+    const d = app.dashboard;
+    if (!d) return;
+    const key = JSON.stringify([d.widgets, d.layout, d.canvas, d.poll_s]);
     if (key !== synced && !drag) {
       synced = key;
-      layout = JSON.parse(key);
-      if (!layout.length && !editing) editing = true;
+      widgets = JSON.parse(JSON.stringify(d.widgets));
+      mode = d.layout ?? "grid";
+      canvas = { ...(d.canvas ?? canvas) };
+      pollS = d.poll_s;
+      selected = selected.filter((id) => widgets.some((w) => w.id === id));
+      if (!widgets.length && !editing) editing = true;
     }
   });
 
-  async function saveLayout() {
-    synced = JSON.stringify(layout);
+  function snapshot(): Snapshot {
+    return JSON.parse(JSON.stringify({ widgets: $state.snapshot(widgets), layout: mode, canvas: $state.snapshot(canvas), poll_s: pollS }));
+  }
+
+  async function save() {
+    const s = snapshot();
+    synced = JSON.stringify([s.widgets, s.layout, s.canvas, s.poll_s]);
     try {
-      await api.put("/api/dashboard", { widgets: $state.snapshot(layout), poll_s: app.dashboard?.poll_s ?? 0.1 });
+      await api.put("/api/dashboard", s);
     } catch (e) {
       toast(errorText(e), "error");
     }
   }
 
+  // ---------------------------------------------------------------- undo / redo
+
+  let undoStack = $state<Snapshot[]>([]);
+  let redoStack = $state<Snapshot[]>([]);
+  let lastKey = "";
+  let lastTime = 0;
+
+  /** Remember the state before a change; repeated changes with the same key are one undo step. */
+  function commit(key = "") {
+    const now = Date.now();
+    if (key && key === lastKey && now - lastTime < COALESCE_MS) {
+      lastTime = now;
+      return;
+    }
+    lastKey = key;
+    lastTime = now;
+    undoStack = [...undoStack.slice(-UNDO_LIMIT + 1), snapshot()];
+    redoStack = [];
+  }
+
+  function apply(s: Snapshot) {
+    widgets = s.widgets;
+    mode = s.layout;
+    canvas = s.canvas;
+    pollS = s.poll_s;
+    selected = selected.filter((id) => widgets.some((w) => w.id === id));
+    save();
+  }
+
+  function undo() {
+    const s = undoStack.at(-1);
+    if (!s) return;
+    redoStack = [...redoStack, snapshot()];
+    undoStack = undoStack.slice(0, -1);
+    lastKey = "";
+    apply(s);
+  }
+
+  function redo() {
+    const s = redoStack.at(-1);
+    if (!s) return;
+    undoStack = [...undoStack, snapshot()];
+    redoStack = redoStack.slice(0, -1);
+    lastKey = "";
+    apply(s);
+  }
+
+  // ---------------------------------------------------------------- geometry
+
+  const scale = $derived(mode === "free" ? Math.min(1, Math.max(0.2, (areaWidth - 2 * PAD_PX) / canvas.width)) : 1);
+
+  function cell() {
+    const width = (area?.clientWidth ?? 1200) - 2 * PAD_PX;
+    return { w: (width - GAP_PX * (COLUMNS - 1)) / COLUMNS + GAP_PX, h: ROW_PX + GAP_PX };
+  }
+
+  function clamp(w: Widget) {
+    if (mode === "grid") {
+      w.w = Math.max(1, Math.min(COLUMNS, Math.round(w.w)));
+      w.h = Math.max(1, Math.round(w.h));
+      w.x = Math.max(0, Math.min(COLUMNS - w.w, Math.round(w.x)));
+      w.y = Math.max(0, Math.round(w.y));
+    } else {
+      w.w = Math.max(MIN_FREE_PX, Math.min(canvas.width, Math.round(w.w)));
+      w.h = Math.max(MIN_FREE_PX, Math.min(canvas.height, Math.round(w.h)));
+      w.x = Math.max(0, Math.min(canvas.width - w.w, Math.round(w.x)));
+      w.y = Math.max(0, Math.min(canvas.height - w.h, Math.round(w.y)));
+    }
+  }
+
+  function snapValue(v: number, alt: boolean) {
+    const s = mode === "free" && !alt ? Math.max(1, canvas.snap) : 1;
+    return Math.round(v / s) * s;
+  }
+
   function freeSpot(w: number, h: number): { x: number; y: number } {
-    for (let y = 0; y < 200; y++) {
+    if (mode === "free") {
+      const n = widgets.length % 12;
+      return { x: Math.min(canvas.width - w, 20 + n * 24), y: Math.min(canvas.height - h, 20 + n * 24) };
+    }
+    const solid = widgets.filter((o) => !BACKGROUND_KINDS.includes(o.kind));
+    for (let y = 0; y < 400; y++) {
       for (let x = 0; x + w <= COLUMNS; x++) {
-        const hit = layout.some((o) => x < o.x + o.w && x + w > o.x && y < o.y + o.h && y + h > o.y);
-        if (!hit) return { x, y };
+        if (!solid.some((o) => x < o.x + o.w && x + w > o.x && y < o.y + o.h && y + h > o.y)) return { x, y };
       }
     }
     return { x: 0, y: 0 };
   }
 
-  async function addWidgets() {
-    const picked = await pickVariables({ title: "Add to the dashboard", multiple: true });
-    for (const p of picked) {
-      const d = await api.get("/api/variable", { name: p.name, sfr: p.sfr }).catch(() => null);
-      const kind = d?.kind ?? "int";
-      const size = kind === "array" ? { w: 4, h: 2 } : kind === "bits" ? { w: 4, h: 2 } : kind === "enum" ? { w: 4, h: 2 } : { w: 3, h: 2 };
-      const spot = freeSpot(size.w, size.h);
-      try {
-        const widget = await api.post<Widget>("/api/dashboard/widgets", { name: p.name, sfr: p.sfr, kind: "auto", ...spot, ...size });
-        // the dashboard_state event may already have added it
-        layout = [...layout.filter((w) => w.id !== widget.id), widget];
-      } catch (e) {
-        toast(errorText(e), "error");
+  // ---------------------------------------------------------------- selection, drag and resize
+
+  let drag: { mode: "move" | "resize"; startX: number; startY: number; moved: boolean; origins: Map<string, Widget>; id: string } | null = null;
+
+  function select(id: string, additive: boolean) {
+    if (additive) {
+      selected = selected.includes(id) ? selected.filter((s) => s !== id) : [...selected, id];
+    } else if (!selected.includes(id)) {
+      selected = [id];
+    }
+    primary = selected.includes(id) ? id : selected.at(-1) ?? null;
+  }
+
+  function pointerdown(event: PointerEvent, widget: Widget, what: "move" | "resize") {
+    if (!editing || app.narrow || event.button !== 0) return;
+    const target = event.target as HTMLElement;
+    if (what === "move" && target.closest("button, input, select, textarea, label")) return;
+    const additive = event.ctrlKey || event.metaKey || event.shiftKey;
+    if (what === "resize") {
+      selected = selected.includes(widget.id) ? selected : [widget.id];
+      primary = widget.id;
+    } else {
+      select(widget.id, additive);
+      if (additive && !selected.includes(widget.id)) return;
+    }
+    const ids = what === "resize" ? [widget.id] : selected;
+    drag = { mode: what, startX: event.clientX, startY: event.clientY, moved: false, id: widget.id,
+      origins: new Map(widgets.filter((w) => ids.includes(w.id)).map((w) => [w.id, { ...w }])) };
+    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
+  function pointermove(event: PointerEvent) {
+    if (band) {
+      band = { ...band, x1: event.clientX, y1: event.clientY };
+      return;
+    }
+    if (!drag) return;
+    const dxPx = event.clientX - drag.startX;
+    const dyPx = event.clientY - drag.startY;
+    if (!drag.moved) {
+      if (Math.hypot(dxPx, dyPx) < DRAG_THRESHOLD_PX) return;
+      drag.moved = true;
+      commit();
+    }
+    const c = cell();
+    const dx = mode === "grid" ? Math.round(dxPx / c.w) : dxPx / scale;
+    const dy = mode === "grid" ? Math.round(dyPx / c.h) : dyPx / scale;
+    for (const w of widgets) {
+      const o = drag.origins.get(w.id);
+      if (!o) continue;
+      if (drag.mode === "move") {
+        w.x = mode === "grid" ? o.x + dx : snapValue(o.x + dx, event.altKey);
+        w.y = mode === "grid" ? o.y + dy : snapValue(o.y + dy, event.altKey);
+      } else {
+        w.w = mode === "grid" ? Math.max(1, o.w + dx) : snapValue(o.w + dx, event.altKey);
+        w.h = mode === "grid" ? Math.max(1, o.h + dy) : snapValue(o.h + dy, event.altKey);
       }
+      clamp(w);
     }
   }
 
-  async function removeWidget(widget: Widget) {
-    await api.del(`/api/dashboard/widgets/${widget.id}`).catch((e) => toast(errorText(e), "error"));
+  function pointerup() {
+    if (band) {
+      finishBand();
+      return;
+    }
+    if (!drag) return;
+    const moved = drag.moved;
+    drag = null;
+    if (moved) save();
   }
 
-  async function saveSettings() {
-    if (!settings) return;
-    const clean = { ...settings };
-    for (const key of ["minimum", "maximum", "step"] as const) {
-      const v = clean[key] as unknown;
-      clean[key] = v === "" || v === null || v === undefined || Number.isNaN(Number(v)) ? null : Number(v);
+  function backgroundDown(event: PointerEvent) {
+    if (!editing || app.narrow || event.button !== 0) return;
+    const target = event.target as HTMLElement;
+    if (target !== event.currentTarget && !target.classList.contains("free") && !target.classList.contains("grid")) return;
+    if (!(event.ctrlKey || event.metaKey || event.shiftKey)) selected = [];
+    band = { x0: event.clientX, y0: event.clientY, x1: event.clientX, y1: event.clientY };
+  }
+
+  function finishBand() {
+    const b = band!;
+    band = null;
+    const left = Math.min(b.x0, b.x1), right = Math.max(b.x0, b.x1), top = Math.min(b.y0, b.y1), bottom = Math.max(b.y0, b.y1);
+    if (right - left < DRAG_THRESHOLD_PX && bottom - top < DRAG_THRESHOLD_PX) return;
+    const hit: string[] = [];
+    for (const el of area?.querySelectorAll<HTMLElement>("[data-widget]") ?? []) {
+      const r = el.getBoundingClientRect();
+      if (r.left < right && r.right > left && r.top < bottom && r.bottom > top) hit.push(el.dataset.widget!);
     }
-    clean.ramp_rate = Number(clean.ramp_rate) || 0;
+    selected = [...new Set([...selected, ...hit])];
+    primary = selected.at(-1) ?? null;
+  }
+
+  const bandStyle = $derived.by(() => {
+    if (!band || !area) return null;
+    const r = area.getBoundingClientRect();
+    return { left: Math.min(band.x0, band.x1) - r.left + area.scrollLeft, top: Math.min(band.y0, band.y1) - r.top + area.scrollTop,
+      width: Math.abs(band.x1 - band.x0), height: Math.abs(band.y1 - band.y0) };
+  });
+
+  // ---------------------------------------------------------------- adding, removing, settings
+
+  async function addType(type: WidgetType) {
+    paletteOpen = false;
+    const added: Widget[] = [];
+    const make = (binding: Parameters<typeof createWidget>[3]) => {
+      const size = mode === "grid" ? type.grid : type.free;
+      const w = createWidget(type.kind, mode, freeSpot(size.w, size.h), binding);
+      if (BACKGROUND_KINDS.includes(w.kind)) widgets = [w, ...widgets];
+      else widgets = [...widgets, w];
+      added.push(w);
+    };
+    if (type.binding === "one") {
+      const picked = await pickVariables({ title: `${type.title}: choose variables (one widget each)`, multiple: true });
+      if (!picked.length) return;
+      commit();
+      for (const p of picked) make({ name: p.name, sfr: p.sfr });
+    } else if (type.binding === "many" && (type.minVars ?? 0) > 0) {
+      const picked = await pickVariables({ title: `${type.title}: choose ${type.kind === "xy" ? "X, then Y" : "the variables"}`,
+        multiple: true, max: type.maxVars });
+      if (picked.length < (type.minVars ?? 0)) return picked.length ? toast(`${type.title} needs ${type.minVars} variables`, "error") : undefined;
+      commit();
+      make({ vars: picked });
+    } else {
+      commit();
+      make({});
+    }
+    selected = added.map((w) => w.id);
+    primary = selected.at(-1) ?? null;
+    await save();
+    if (added.length === 1 && ["text", "picture", "logger", "scope", "group", "script"].includes(type.kind)) settingsFor = added[0];
+  }
+
+  function removeSelected(ids = selected) {
+    if (!ids.length) return;
+    commit();
+    widgets = widgets.filter((w) => !ids.includes(w.id));
+    selected = selected.filter((id) => !ids.includes(id));
+    save();
+  }
+
+  function openSettings(widget: Widget) {
+    if (!selected.includes(widget.id)) selected = [widget.id];
+    primary = widget.id;
+    settingsFor = widget;
+  }
+
+  const sameKindSelected = $derived(settingsFor
+    ? widgets.filter((w) => w.id !== settingsFor!.id && selected.includes(w.id) && widgetType(w.kind) === widgetType(settingsFor!.kind)).length
+    : 0);
+
+  function saveSettings(updated: Widget, changed: string[], all: boolean) {
+    commit();
+    widgets = widgets.map((w) => {
+      if (w.id === updated.id) return { ...updated, x: w.x, y: w.y, w: w.w, h: w.h };
+      if (!all || !selected.includes(w.id) || widgetType(w.kind) !== widgetType(updated.kind)) return w;
+      const copy: Widget = JSON.parse(JSON.stringify(w));
+      for (const key of changed) {
+        if (key.startsWith("props.")) copy.props[key.slice(6)] = updated.props[key.slice(6)];
+        else if (key !== "label") (copy as any)[key] = (updated as any)[key];
+      }
+      return copy;
+    });
+    settingsFor = null;
+    save();
+  }
+
+  // ---------------------------------------------------------------- align, distribute, size, order
+
+  const selection = $derived(widgets.filter((w) => selected.includes(w.id)));
+  const reference = $derived(selection.find((w) => w.id === primary) ?? selection[0]);
+
+  function arrange(fn: (list: Widget[], ref: Widget) => void) {
+    if (selection.length < 2 || !reference) return;
+    commit();
+    const list = widgets.filter((w) => selected.includes(w.id));
+    fn(list, widgets.find((w) => w.id === reference.id)!);
+    list.forEach(clamp);
+    save();
+  }
+
+  const half = (v: number) => (mode === "grid" ? Math.round(v / 2) : v / 2);
+  const align = {
+    left: () => arrange((l, r) => l.forEach((w) => (w.x = r.x))),
+    center: () => arrange((l, r) => l.forEach((w) => (w.x = r.x + half(r.w - w.w)))),
+    right: () => arrange((l, r) => l.forEach((w) => (w.x = r.x + r.w - w.w))),
+    top: () => arrange((l, r) => l.forEach((w) => (w.y = r.y))),
+    middle: () => arrange((l, r) => l.forEach((w) => (w.y = r.y + half(r.h - w.h)))),
+    bottom: () => arrange((l, r) => l.forEach((w) => (w.y = r.y + r.h - w.h))),
+    width: () => arrange((l, r) => l.forEach((w) => (w.w = r.w))),
+    height: () => arrange((l, r) => l.forEach((w) => (w.h = r.h))),
+  };
+
+  function distribute(axis: "x" | "y") {
+    if (selection.length < 3) return toast("Select at least three widgets", "error");
+    arrange((list) => {
+      const size = axis === "x" ? "w" : "h";
+      const sorted = [...list].sort((a, b) => a[axis] - b[axis]);
+      const first = sorted[0];
+      const last = sorted.at(-1)!;
+      const total = sorted.reduce((s, w) => s + w[size], 0);
+      const gap = (last[axis] + last[size] - first[axis] - total) / (sorted.length - 1);
+      let pos = first[axis];
+      for (const w of sorted) {
+        w[axis] = mode === "grid" ? Math.round(pos) : pos;
+        pos += w[size] + gap;
+      }
+    });
+  }
+
+  function order(front: boolean) {
+    if (!selected.length) return;
+    commit();
+    const picked = widgets.filter((w) => selected.includes(w.id));
+    const rest = widgets.filter((w) => !selected.includes(w.id));
+    widgets = front ? [...rest, ...picked] : [...picked, ...rest];
+    save();
+  }
+
+  function nudge(dx: number, dy: number, resize: boolean) {
+    if (!selected.length) return;
+    commit(`nudge:${resize}`);
+    for (const w of widgets) {
+      if (!selected.includes(w.id)) continue;
+      if (resize) {
+        w.w += dx;
+        w.h += dy;
+      } else {
+        w.x += dx;
+        w.y += dy;
+      }
+      clamp(w);
+    }
+    save();
+  }
+
+  // ---------------------------------------------------------------- clipboard
+
+  function copy(cut = false) {
+    if (!selected.length) return;
+    localStorage.setItem(CLIPBOARD_KEY, JSON.stringify({ layout: mode, canvas: $state.snapshot(canvas), widgets: $state.snapshot(selection) }));
+    if (cut) removeSelected();
+    else toast(`Copied ${selected.length} widget${selected.length === 1 ? "" : "s"}`, "info", 1500);
+  }
+
+  function paste(source = localStorage.getItem(CLIPBOARD_KEY)) {
+    if (!source) return;
+    let data: { layout: Layout; canvas: DashboardCanvas; widgets: Widget[] };
     try {
-      await api.post("/api/dashboard/widgets", clean);
-      settings = null;
-    } catch (e) {
-      toast(errorText(e), "error");
+      data = JSON.parse(source);
+    } catch {
+      return;
+    }
+    if (!Array.isArray(data.widgets) || !data.widgets.length) return;
+    commit();
+    const offset = mode === "grid" ? 1 : Math.max(canvas.snap * 2, 20);
+    const pasted = data.widgets.map((w) => {
+      const copy: Widget = { ...JSON.parse(JSON.stringify(w)), id: newId() };
+      if (data.layout !== mode) convert(copy, data.layout, data.canvas ?? canvas);
+      copy.x += offset;
+      copy.y += offset;
+      clamp(copy);
+      return copy;
+    });
+    widgets = [...widgets, ...pasted];
+    selected = pasted.map((w) => w.id);
+    primary = selected.at(-1) ?? null;
+    save();
+  }
+
+  function duplicate() {
+    if (!selected.length) return;
+    paste(JSON.stringify({ layout: mode, canvas: $state.snapshot(canvas), widgets: $state.snapshot(selection) }));
+  }
+
+  // ---------------------------------------------------------------- layout mode
+
+  function convert(w: Widget, from: Layout, fromCanvas: DashboardCanvas) {
+    const cw = fromCanvas.width / COLUMNS;
+    const ch = ROW_PX + GAP_PX;
+    if (from === "grid") {
+      [w.x, w.y, w.w, w.h] = [w.x * cw, w.y * ch, w.w * cw - GAP_PX, w.h * ch - GAP_PX];
+    } else {
+      [w.x, w.y, w.w, w.h] = [w.x / cw, w.y / ch, Math.max(1, (w.w + GAP_PX) / cw), Math.max(1, (w.h + GAP_PX) / ch)];
     }
   }
+
+  function setMode(next: Layout) {
+    if (next === mode) return;
+    commit();
+    const from = mode;
+    mode = next;
+    for (const w of widgets) {
+      convert(w, from, canvas);
+      clamp(w);
+    }
+    save();
+  }
+
+  function setCanvas(key: keyof DashboardCanvas, value: number) {
+    if (!(value > 0)) return;
+    commit(`canvas.${key}`);
+    canvas[key] = Math.round(value);
+    if (mode === "free") widgets.forEach(clamp);
+    save();
+  }
+
+  function setPoll(ms: number) {
+    if (!(ms >= 20)) return;
+    commit("poll");
+    pollS = ms / 1000;
+    save();
+  }
+
+  // ---------------------------------------------------------------- keyboard
+
+  function keydown(event: KeyboardEvent) {
+    if (!editing || settingsFor || paletteOpen || layoutOpen) return;
+    const el = event.target as HTMLElement;
+    if (el.closest("input, textarea, select, [contenteditable]")) return;
+    const ctrl = event.ctrlKey || event.metaKey;
+    const k = event.key.toLowerCase();
+    const step = mode === "grid" ? 1 : event.shiftKey ? Math.max(1, canvas.snap) : 1;
+    const arrows: Record<string, [number, number]> = { arrowleft: [-step, 0], arrowright: [step, 0], arrowup: [0, -step], arrowdown: [0, step] };
+    if (arrows[k]) {
+      event.preventDefault();
+      nudge(...arrows[k], ctrl);
+    } else if (ctrl && k === "z" && !event.shiftKey) {
+      event.preventDefault();
+      undo();
+    } else if (ctrl && (k === "y" || (k === "z" && event.shiftKey))) {
+      event.preventDefault();
+      redo();
+    } else if (ctrl && k === "c") copy();
+    else if (ctrl && k === "x") copy(true);
+    else if (ctrl && k === "v") paste();
+    else if (ctrl && k === "d") {
+      event.preventDefault();
+      duplicate();
+    } else if (ctrl && k === "a") {
+      event.preventDefault();
+      selected = widgets.map((w) => w.id);
+    } else if (k === "delete" || k === "backspace") {
+      event.preventDefault();
+      removeSelected();
+    } else if (k === "escape") selected = [];
+  }
+
+  // ---------------------------------------------------------------- header actions
 
   async function arm() {
     await api.post(app.dashboard?.armed ? "/api/dashboard/disarm" : "/api/dashboard/arm").catch((e) => toast(errorText(e), "error"));
@@ -124,16 +544,29 @@
     }
   }
 
-  let dashboardFile = $state(localStorage.getItem("pyx2cscope-dashboard-file") ?? "");
+  async function connect() {
+    try {
+      await api.post("/api/connect", app.status?.params);
+      toast("Connected", "success");
+    } catch (e) {
+      toast(errorText(e), "error");
+    }
+  }
+
+  function remember(path: string) {
+    dashboardFile = path;
+    localStorage.setItem("pyx2cscope-dashboard-file", path);
+  }
 
   async function openDashboard() {
     const path = await pickFile("open", "dashboard", { title: "Open a dashboard", directory: dirname(dashboardFile) });
     if (!path) return;
     try {
-      await api.post("/api/dashboard/open", { path });
-      dashboardFile = path;
-      localStorage.setItem("pyx2cscope-dashboard-file", path);
-      toast(`Dashboard ${basename(path)} loaded`, "success");
+      commit();
+      const result = await api.post("/api/dashboard/open", { path, connect: !app.status?.connected });
+      remember(path);
+      toast(result.error ? `Dashboard loaded, connection failed: ${result.error}` : `Dashboard ${basename(path)} loaded`,
+        result.error ? "error" : "success");
     } catch (e) {
       toast(errorText(e), "error");
     }
@@ -146,9 +579,8 @@
     if (!path) return;
     try {
       const result = await api.post("/api/dashboard/save", { path });
-      dashboardFile = result.path;
-      localStorage.setItem("pyx2cscope-dashboard-file", result.path);
-      toast(`Saved ${basename(result.path)}`, "success");
+      remember(result.path);
+      toast(`Saved ${basename(result.path)}. Start it with: pyx2cscope --dashboard "${basename(result.path)}"`, "success", 6000);
     } catch (e) {
       toast(errorText(e), "error");
     }
@@ -159,63 +591,31 @@
     applyTheme(currentTheme);
   }
 
-  // ---------------------------------------------------------------- drag & resize (edit mode)
-
-  function cell() {
-    const width = grid?.clientWidth ?? 1200;
-    return { w: (width - GAP_PX * (COLUMNS - 1)) / COLUMNS + GAP_PX, h: ROW_PX + GAP_PX };
-  }
-
-  function pointerdown(event: PointerEvent, widget: Widget, mode: "move" | "resize") {
-    if (!editing || app.narrow) return;
-    const target = event.target as HTMLElement;
-    if (mode === "move" && target.closest("button, input, select")) return;
-    drag = { id: widget.id, mode, startX: event.clientX, startY: event.clientY, orig: { ...widget } };
-    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-    event.preventDefault();
-    event.stopPropagation();
-  }
-
-  function pointermove(event: PointerEvent) {
-    if (!drag) return;
-    const c = cell();
-    const dx = Math.round((event.clientX - drag.startX) / c.w);
-    const dy = Math.round((event.clientY - drag.startY) / c.h);
-    const w = layout.find((o) => o.id === drag!.id);
-    if (!w) return;
-    if (drag.mode === "move") {
-      w.x = Math.max(0, Math.min(COLUMNS - w.w, drag.orig.x + dx));
-      w.y = Math.max(0, drag.orig.y + dy);
-    } else {
-      w.w = Math.max(2, Math.min(COLUMNS - w.x, drag.orig.w + dx));
-      w.h = Math.max(1, drag.orig.h + dy);
-    }
-  }
-
-  function pointerup() {
-    if (!drag) return;
-    drag = null;
-    saveLayout();
-  }
-
-  // on phones: one column, in reading order of the desktop layout
-  const phoneOrder = $derived([...layout].sort((a, b) => a.y - b.y || a.x - b.x));
-  const rows = $derived(Math.max(4, ...layout.map((w) => w.y + w.h)));
+  // on phones (grid layout): one column, in reading order of the desktop layout
+  const phoneOrder = $derived([...widgets].sort((a, b) => a.y - b.y || a.x - b.x));
+  const rows = $derived(Math.max(4, ...widgets.map((w) => w.y + w.h)));
   const changedCount = $derived(app.dashboard?.changed.length ?? 0);
   const armed = $derived(!!app.dashboard?.armed);
+  const connected = $derived(!!app.status?.connected);
 </script>
 
-<svelte:window onpointermove={pointermove} onpointerup={pointerup} />
+<svelte:window onpointermove={pointermove} onpointerup={pointerup} onkeydown={keydown} />
 
 <div class="page" class:armed>
   <header class="bar row">
     <img src="/logo.png" width="32" height="32" alt="pyX2Cscope" />
     <h2>Dashboard</h2>
-    <span class="dim">{app.status?.session_name || ""}</span>
+    <span class="dim file" title={dashboardFile}>{basename(dashboardFile) || app.status?.session_name || ""}</span>
     <span class="grow"></span>
     {#if !app.socketOpen}<span class="badge err"><span class="dot"></span>backend not reachable</span>{/if}
-    <span class="badge" class:ok={app.status?.connected}><span class="dot"></span>{app.status?.connected ? "connected" : "not connected"}</span>
-    <button class="arm" class:on={armed} onclick={arm} disabled={!app.status?.connected}
+    {#if connected}
+      <span class="badge ok"><span class="dot"></span>connected</span>
+    {:else if app.status?.params.elf_file}
+      <button onclick={connect} title="Connect with {basename(app.status.params.elf_file)}"><Icon name="plug" /> Connect</button>
+    {:else}
+      <span class="badge"><span class="dot"></span>not connected</span>
+    {/if}
+    <button class="arm" class:on={armed} onclick={arm} disabled={!connected}
       title={armed ? "Disarm: no more writes" : "Arm: allow writes from the dashboard"}>
       <Icon name={armed ? "unlock" : "lock"} /> {armed ? "Armed" : "Arm"}
     </button>
@@ -223,69 +623,159 @@
       <Icon name="undo" /> Restore{changedCount ? ` (${changedCount})` : ""}
     </button>
     <div class="segmented">
-      <button class:on={!editing} onclick={() => (editing = false)}>Run</button>
+      <button class:on={!editing} onclick={() => { editing = false; selected = []; }}>Run</button>
       <button class:on={editing} onclick={() => (editing = true)}><Icon name="edit" size={14} /> Edit</button>
     </div>
     {#if editing}
-      <button class="primary" onclick={addWidgets}><Icon name="plus" /> Add</button>
+      <button class="primary" onclick={() => (paletteOpen = true)}><Icon name="plus" /> Add</button>
       <button onclick={openDashboard} title="Open a dashboard file"><Icon name="folder" /> Open</button>
       <button onclick={saveDashboard} title="Save the dashboard to a file (the session keeps it as well)"><Icon name="save" /> Save</button>
+      <button class="ghost icon" onclick={() => (layoutOpen = true)} title="Layout: grid or free canvas, canvas size, poll rate"><Icon name="gear" /></button>
     {/if}
     <button class="ghost icon" onclick={toggleTheme} title="Light / dark"><Icon name={currentTheme === "dark" ? "sun" : "moon"} /></button>
   </header>
 
-  {#if layout.length}
-    <div class="grid" bind:this={grid} class:editing={editing && !app.narrow} class:narrow={app.narrow}
-      style:grid-template-columns={app.narrow ? "1fr" : `repeat(${COLUMNS}, 1fr)`}
-      style:grid-template-rows={app.narrow ? null : `repeat(${rows}, ${ROW_PX}px)`}>
-      {#each app.narrow ? phoneOrder : layout as widget (widget.id)}
-        <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <div class="cell" style:grid-column={app.narrow ? "1 / -1" : `${widget.x + 1} / span ${widget.w}`}
-          style:grid-row={app.narrow ? null : `${widget.y + 1} / span ${widget.h}`}
-          style:height={app.narrow ? `${Math.max(1, widget.h) * ROW_PX * 0.9}px` : null}
-          onpointerdown={(e) => pointerdown(e, widget, "move")}>
-          <WidgetTile {widget} {editing} history={history[valueKey(widget.name, widget.sfr)] ?? []}
-            onsettings={() => (settings = { ...widget })} onremove={() => removeWidget(widget)} />
-          {#if editing && !app.narrow}
-            <!-- svelte-ignore a11y_no_static_element_interactions -->
-            <div class="resize" onpointerdown={(e) => pointerdown(e, widget, "resize")}></div>
-          {/if}
-        </div>
-      {/each}
-    </div>
-  {:else}
-    <div class="empty">
-      <Icon name="grid" size={36} />
-      <div>The dashboard is empty.</div>
-      <div>Press <b>Add</b> to place variables; the control is chosen from the variable type.</div>
-      <button class="primary" onclick={addWidgets} disabled={!app.status?.connected}><Icon name="plus" /> Add variables</button>
-      {#if !app.status?.connected}<div>Connect in the main window first.</div>{/if}
+  {#if editing && !app.narrow}
+    <div class="tools row">
+      <button class="ghost small" onclick={undo} disabled={!undoStack.length} title="Undo (Ctrl+Z)"><Icon name="undo" size={14} /> Undo</button>
+      <button class="ghost small" onclick={redo} disabled={!redoStack.length} title="Redo (Ctrl+Y)">Redo</button>
+      <span class="sep"></span>
+      <span class="dim small">{selected.length ? `${selected.length} selected` : "Click, Ctrl+click or drag a frame to select"}</span>
+      {#if selected.length}
+        <span class="sep"></span>
+        <button class="ghost small" onclick={() => copy()} title="Copy (Ctrl+C)">Copy</button>
+        <button class="ghost small" onclick={() => paste()} title="Paste (Ctrl+V)">Paste</button>
+        <button class="ghost small" onclick={duplicate} title="Duplicate (Ctrl+D)">Duplicate</button>
+        <button class="ghost small" onclick={() => order(true)} title="Bring to front">Front</button>
+        <button class="ghost small" onclick={() => order(false)} title="Send to back">Back</button>
+        <button class="ghost small danger" onclick={() => removeSelected()} title="Delete (Del)"><Icon name="trash" size={13} /></button>
+      {/if}
+      {#if selected.length > 1}
+        <span class="sep"></span>
+        <span class="dim small">Align to the last clicked:</span>
+        <button class="ghost small" onclick={align.left} title="Align left">⇤</button>
+        <button class="ghost small" onclick={align.center} title="Center horizontally">↔</button>
+        <button class="ghost small" onclick={align.right} title="Align right">⇥</button>
+        <button class="ghost small" onclick={align.top} title="Align top">⤒</button>
+        <button class="ghost small" onclick={align.middle} title="Center vertically">↕</button>
+        <button class="ghost small" onclick={align.bottom} title="Align bottom">⤓</button>
+        <button class="ghost small" onclick={() => distribute("x")} title="Distribute horizontally (3 or more)">|||</button>
+        <button class="ghost small" onclick={() => distribute("y")} title="Distribute vertically (3 or more)">☰</button>
+        <button class="ghost small" onclick={align.width} title="Same width">W=</button>
+        <button class="ghost small" onclick={align.height} title="Same height">H=</button>
+      {/if}
+      <span class="grow"></span>
+      <span class="dim small">{mode === "grid" ? "Grid layout" : `Free canvas ${canvas.width}×${canvas.height}${scale < 1 ? ` · ${Math.round(scale * 100)} %` : ""}`}</span>
     </div>
   {/if}
+
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="area" bind:this={area} bind:clientWidth={areaWidth} onpointerdown={backgroundDown}>
+    {#if !widgets.length}
+      <div class="empty">
+        <Icon name="grid" size={36} />
+        <div>The dashboard is empty.</div>
+        <div>Press <b>Add</b> to place widgets: values, gauges, LEDs, buttons, knobs, trends, the scope, a data logger, text and pictures.</div>
+        <button class="primary" onclick={() => (paletteOpen = true)}><Icon name="plus" /> Add widgets</button>
+        {#if !connected}<div>Connect first to choose variables.</div>{/if}
+      </div>
+    {:else if mode === "grid"}
+      <div class="grid" class:editing={editing && !app.narrow} class:narrow={app.narrow}
+        style:grid-template-columns={app.narrow ? "1fr" : `repeat(${COLUMNS}, 1fr)`}
+        style:grid-template-rows={app.narrow ? null : `repeat(${rows}, ${ROW_PX}px)`}>
+        {#each app.narrow ? phoneOrder : widgets as widget (widget.id)}
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <div class="cell" data-widget={widget.id} style:grid-column={app.narrow ? "1 / -1" : `${widget.x + 1} / span ${widget.w}`}
+            style:grid-row={app.narrow ? null : `${widget.y + 1} / span ${widget.h}`}
+            style:height={app.narrow ? `${Math.max(1, widget.h) * ROW_PX * 0.9}px` : null}
+            onpointerdown={(e) => pointerdown(e, widget, "move")}>
+            <WidgetTile {widget} {editing} selected={editing && selected.includes(widget.id)}
+              onsettings={() => openSettings(widget)} onremove={() => removeSelected([widget.id])} />
+            {#if editing && !app.narrow}
+              <!-- svelte-ignore a11y_no_static_element_interactions -->
+              <div class="resize" onpointerdown={(e) => pointerdown(e, widget, "resize")}></div>
+            {/if}
+          </div>
+        {/each}
+      </div>
+    {:else}
+      <div class="freewrap" style:width="{canvas.width * scale}px" style:height="{canvas.height * scale}px">
+        <div class="free" class:editing style:width="{canvas.width}px" style:height="{canvas.height}px"
+          style:transform="scale({scale})" style:--snap="{Math.max(4, canvas.snap)}px">
+          {#each widgets as widget (widget.id)}
+            <!-- svelte-ignore a11y_no_static_element_interactions -->
+            <div class="cell abs" data-widget={widget.id} style:left="{widget.x}px" style:top="{widget.y}px"
+              style:width="{widget.w}px" style:height="{widget.h}px" onpointerdown={(e) => pointerdown(e, widget, "move")}>
+              <WidgetTile {widget} {editing} selected={editing && selected.includes(widget.id)}
+                onsettings={() => openSettings(widget)} onremove={() => removeSelected([widget.id])} />
+              {#if editing && !app.narrow}
+                <!-- svelte-ignore a11y_no_static_element_interactions -->
+                <div class="resize" onpointerdown={(e) => pointerdown(e, widget, "resize")}></div>
+              {/if}
+            </div>
+          {/each}
+        </div>
+      </div>
+    {/if}
+    {#if bandStyle}
+      <div class="band" style:left="{bandStyle.left}px" style:top="{bandStyle.top}px" style:width="{bandStyle.width}px"
+        style:height="{bandStyle.height}px"></div>
+    {/if}
+  </div>
 </div>
 
-{#if settings}
-  {@const d = describe(settings.name, settings.sfr)}
-  <Modal title="Widget: {settings.name}" onclose={() => (settings = null)} width={520}>
-    <div class="form">
-      <label class="field">Label <input bind:value={settings.label} placeholder={settings.name} /></label>
-      <label class="field">Kind
-        <select bind:value={settings.kind}>{#each KINDS as k (k)}<option value={k}>{k === "auto" ? `auto (${d?.kind ?? "?"})` : k}</option>{/each}</select>
-      </label>
-      <label class="field">Unit <input bind:value={settings.unit} /></label>
-      <label class="field">Step <input type="number" step="any" bind:value={settings.step} placeholder="auto" /></label>
-      <label class="field">Minimum <input type="number" step="any" bind:value={settings.minimum} placeholder={String(d?.minimum ?? "")} /></label>
-      <label class="field">Maximum <input type="number" step="any" bind:value={settings.maximum} placeholder={String(d?.maximum ?? "")} /></label>
-      <label class="field">Ramp rate (units/s, 0 = jump) <input type="number" min="0" step="any" bind:value={settings.ramp_rate} /></label>
-      <label class="field">Writable
-        <label class="switch"><input type="checkbox" bind:checked={settings.writable} /><span></span></label></label>
+{#if paletteOpen}
+  <Modal title="Add a widget" onclose={() => (paletteOpen = false)} width={760}>
+    <div class="palette">
+      {#each CATEGORIES as category (category)}
+        {@const types = WIDGET_TYPES.filter((t) => t.category === category)}
+        {#if types.length}
+          <h3>{category}</h3>
+          <div class="types">
+            {#each types as t (t.kind)}
+              <button class="type" onclick={() => addType(t)} disabled={t.binding !== "none" && t.kind !== "logger" && !connected}
+                title={t.binding !== "none" && !connected ? "Connect first to choose variables" : t.description}>
+                <Icon name={t.icon} size={20} />
+                <span class="tname">{t.title}</span>
+                <span class="tdesc dim">{t.description}</span>
+              </button>
+            {/each}
+          </div>
+        {/if}
+      {/each}
     </div>
-    <div class="dim note">Writes outside minimum/maximum are rejected by the backend. With a ramp rate, the value moves to the target at this rate.</div>
-    {#snippet footer()}
-      <button onclick={() => (settings = null)}>Cancel</button>
-      <button class="primary" onclick={saveSettings}>Save</button>
-    {/snippet}
   </Modal>
+{/if}
+
+{#if layoutOpen}
+  <Modal title="Dashboard layout" onclose={() => (layoutOpen = false)} width={520}>
+    <div class="col layoutform">
+      <div class="field">Layout
+        <div class="segmented">
+          <button class:on={mode === "grid"} onclick={() => setMode("grid")}>Grid (12 columns)</button>
+          <button class:on={mode === "free"} onclick={() => setMode("free")}>Free canvas</button>
+        </div>
+      </div>
+      <div class="dim small">The grid adapts to the window and shows one column on phones. The free canvas places widgets
+        in pixels, e.g. on top of an SVG picture of the board; it is scaled down to fit narrow windows.
+        Alt while dragging moves without the snap.</div>
+      {#if mode === "free"}
+        <div class="row">
+          <label class="field">Width (px) <input type="number" min="200" value={canvas.width} onchange={(e) => setCanvas("width", Number(e.currentTarget.value))} /></label>
+          <label class="field">Height (px) <input type="number" min="150" value={canvas.height} onchange={(e) => setCanvas("height", Number(e.currentTarget.value))} /></label>
+          <label class="field">Snap (px) <input type="number" min="1" max="100" value={canvas.snap} onchange={(e) => setCanvas("snap", Number(e.currentTarget.value))} /></label>
+        </div>
+      {/if}
+      <label class="field">Read the variables every (ms)
+        <input type="number" min="20" step="10" value={Math.round(pollS * 1000)} onchange={(e) => setPoll(Number(e.currentTarget.value))} />
+      </label>
+    </div>
+    {#snippet footer()}<button class="primary" onclick={() => (layoutOpen = false)}>Close</button>{/snippet}
+  </Modal>
+{/if}
+
+{#if settingsFor}
+  <WidgetSettings widget={settingsFor} sameKind={sameKindSelected} onsave={saveSettings} onclose={() => (settingsFor = null)} />
 {/if}
 
 <VariablePicker />
@@ -294,7 +784,7 @@
 
 <style>
   .page {
-    min-height: 100%;
+    height: 100%;
     display: flex;
     flex-direction: column;
   }
@@ -305,6 +795,7 @@
     z-index: 5;
     gap: 10px;
     height: 56px;
+    flex: none;
     padding: 0 16px;
     background: var(--bg-elev);
     border-bottom: 1px solid var(--border);
@@ -312,6 +803,13 @@
 
   .page.armed .bar {
     box-shadow: inset 0 -3px 0 var(--warn);
+  }
+
+  .file {
+    max-width: 280px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .arm {
@@ -325,16 +823,64 @@
     color: #111;
   }
 
+  .tools {
+    flex: none;
+    gap: 4px;
+    padding: 4px 16px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-elev);
+    flex-wrap: wrap;
+  }
+
+  .tools .small {
+    height: 26px;
+    font-size: 12px;
+  }
+
+  .sep {
+    width: 1px;
+    height: 18px;
+    background: var(--border);
+    margin: 0 6px;
+  }
+
+  .area {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    position: relative;
+  }
+
   .grid {
     display: grid;
     gap: 10px;
     padding: 16px;
+    min-height: 100%;
   }
 
   .grid.editing {
     background-image: linear-gradient(var(--grid) 1px, transparent 1px);
     background-size: 100% 94px;
     background-position: 0 16px;
+  }
+
+  .freewrap {
+    margin: 16px;
+    position: relative;
+  }
+
+  .free {
+    position: absolute;
+    left: 0;
+    top: 0;
+    transform-origin: 0 0;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+
+  .free.editing {
+    background-image: radial-gradient(circle, var(--grid) 1px, transparent 1.2px);
+    background-size: max(20px, var(--snap)) max(20px, var(--snap));
   }
 
   .cell {
@@ -344,7 +890,12 @@
     touch-action: manipulation;
   }
 
-  .grid.editing .cell {
+  .cell.abs {
+    position: absolute;
+  }
+
+  .grid.editing .cell,
+  .free.editing .cell {
     touch-action: none;
   }
 
@@ -358,11 +909,82 @@
     border-right: 3px solid var(--text-dim);
     border-bottom: 3px solid var(--text-dim);
     border-radius: 0 0 6px 0;
+    z-index: 2;
+  }
+
+  .band {
+    position: absolute;
+    border: 1px solid var(--accent);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    pointer-events: none;
+    z-index: 10;
+  }
+
+  .empty {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    color: var(--text-dim);
+    text-align: center;
+    padding: 24px;
   }
 
   .grid.narrow {
     padding: 8px;
     gap: 8px;
+  }
+
+  .palette h3 {
+    margin: 12px 0 6px;
+  }
+
+  .palette h3:first-child {
+    margin-top: 0;
+  }
+
+  .types {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 8px;
+  }
+
+  .type {
+    height: auto;
+    display: grid;
+    grid-template-columns: 24px 1fr;
+    grid-template-rows: auto auto;
+    column-gap: 8px;
+    row-gap: 2px;
+    align-items: start;
+    text-align: left;
+    padding: 8px 10px;
+    justify-content: stretch;
+  }
+
+  .type :global(svg) {
+    grid-row: 1 / span 2;
+    margin-top: 2px;
+  }
+
+  .tname {
+    font-weight: 600;
+  }
+
+  .tdesc {
+    font-size: 11.5px;
+    line-height: 1.3;
+    white-space: normal;
+  }
+
+  .layoutform {
+    gap: 12px;
+  }
+
+  .small {
+    font-size: 12.5px;
   }
 
   @media (max-width: 760px) {
@@ -383,18 +1005,8 @@
       height: 40px;
     }
 
-    .form {
-      grid-template-columns: 1fr;
+    .freewrap {
+      margin: 8px;
     }
-  }
-
-  .form {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 10px 14px;
-  }
-
-  .note {
-    font-size: 12.5px;
   }
 </style>

@@ -14,6 +14,7 @@ import json
 import logging
 import os
 from contextlib import asynccontextmanager
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -40,8 +41,6 @@ HTTP_NOT_FOUND = 404
 HTTP_CONFLICT = 409
 HTTP_UNPROCESSABLE = 422
 MAX_SCRIPT_BYTES = 2 * 1024 * 1024
-DASHBOARD_FORMAT = "pyx2cscope-dashboard"
-DASHBOARD_SUFFIX = ".x2cd.json"
 
 NOT_BUILT_PAGE = """<!doctype html><title>pyX2Cscope</title>
 <body style="font-family:sans-serif;margin:3em">
@@ -99,6 +98,12 @@ class SessionOpen(PathRequest):
     connect: bool = False
 
 
+class DashboardOpen(PathRequest):
+    """Open a dashboard file."""
+
+    connect: bool = False
+
+
 class ScriptRun(BaseModel):
     """Run a script file, optionally saving the given source to it first."""
 
@@ -110,6 +115,31 @@ class ScriptSave(PathRequest):
     """Save a script."""
 
     source: str
+
+
+class ProgramSettingsRequest(BaseModel):
+    """Program settings of the session; fields left out stay unchanged."""
+
+    hex_file: Optional[str] = None
+    device: Optional[str] = None
+    tool: Optional[str] = None
+    serial: Optional[str] = None
+    supply_power: Optional[bool] = None
+    supply_voltage: Optional[float] = None
+
+
+class ProgramStart(BaseModel):
+    """Program the target."""
+
+    connect: bool = False
+
+
+class ProgrammerPaths(BaseModel):
+    """Which programmer tool to use and where it is (empty: find it automatically)."""
+
+    backend: Optional[str] = None
+    mplab: Optional[str] = None
+    ipecmd: Optional[str] = None
 
 
 class FileDialog(BaseModel):
@@ -185,6 +215,7 @@ def create_app(core: AppCore, static_dir: Optional[Path] = None, restore_last: b
     _routes_scope(app, core)
     _routes_stream(app, core)
     _routes_scripts(app, core)
+    _routes_program(app, core)
     _routes_files(app, core)
     _routes_sessions(app, core)
     _routes_dashboard(app, core)
@@ -512,6 +543,48 @@ def _routes_scripts(app: FastAPI, core: AppCore):
         return core.scripts.status()
 
 
+def _routes_program(app: FastAPI, core: AppCore):
+    """Register the routes that program the target (only for the computer that runs pyX2Cscope)."""
+
+    @app.get("/api/program", tags=["program"])
+    def program_info():
+        """Program settings of the session, defaults from the firmware project, tools found, last job."""
+        return core.program_info()
+
+    @app.put("/api/program/settings", tags=["program"])
+    def program_settings(req: ProgramSettingsRequest):
+        """Change the HEX file, device, programmer or serial number of the session."""
+        _local_only()
+        return core.set_program_settings(req.model_dump())
+
+    @app.get("/api/program/tools", tags=["program"])
+    def program_tools():
+        """The connected programmers (needs the MPLAB CLI; takes some seconds)."""
+        _local_only()
+        return core.programmer.list_connected()
+
+    @app.put("/api/program/paths", tags=["program"])
+    def program_paths(req: ProgrammerPaths):
+        """Choose the programmer tool (auto, mplab, ipecmd) and set its path."""
+        _local_only()
+        tools = core.programmer.set_paths(req.model_dump())
+        core.bus.publish("program_info", core.program_info())
+        return tools
+
+    @app.post("/api/program/start", tags=["program"])
+    def program_start(req: ProgramStart):
+        """Program the target: closes the connection, programs (erases the device) and connects again."""
+        _local_only()
+        return core.program(connect=req.connect)
+
+    @app.post("/api/program/stop", tags=["program"])
+    def program_stop():
+        """Cancel programming."""
+        _local_only()
+        core.programmer.cancel()
+        return core.programmer.status()
+
+
 def _routes_files(app: FastAPI, core: AppCore):
     """Register the routes of file browser, dialogs, uploads."""
 
@@ -589,34 +662,53 @@ def _routes_dashboard(app: FastAPI, core: AppCore):
 
     @app.post("/api/dashboard/save", tags=["dashboard"])
     def save_dashboard(req: PathRequest):
-        """Save the layout (widgets, limits, ramps) to a dashboard file (``.x2cd.json``)."""
-        path = req.path if req.path.lower().endswith(".json") else req.path + DASHBOARD_SUFFIX
-        path = core.files.check(path)
-        data = {"format": DASHBOARD_FORMAT, "version": 1, **core.dashboard.to_dict()}
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2)
-        return {"path": path}
+        """Save the dashboard (widgets, layout, scope settings of scope widgets, connection) to a ``.x2cd.json`` file."""
+        return {"path": core.save_dashboard(req.path)}
 
     @app.post("/api/dashboard/open", tags=["dashboard"])
-    def open_dashboard(req: PathRequest):
+    def open_dashboard(req: DashboardOpen):
         """Load a dashboard file (or a session file: its dashboard); disarms first."""
-        path = core.files.check(req.path)
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-        if isinstance(data, dict) and data.get("format") == "pyx2cscope-session":
-            data = data.get("dashboard") or {}
-        elif not isinstance(data, dict) or data.get("format") != DASHBOARD_FORMAT:
-            raise ValueError(f"{path} is not a pyX2Cscope dashboard")
-        core.dashboard.disarm()
-        core.dashboard.load(data)
-        return dict(core.dashboard.status(), path=path)
+        return core.open_dashboard(req.path, connect=req.connect)
+
+    @app.get("/api/dashboard/file", tags=["dashboard"])
+    def dashboard_file():
+        """The dashboard file opened or saved last."""
+        return {"path": core.dashboard_path}
 
     @app.post("/api/dashboard/widgets", tags=["dashboard"])
     def upsert_widget(widget: Dict[str, Any] = Body(...)):
         """Add a widget, or replace the widget with the same id."""
         if core.device.connected:
-            core.device.variable(widget["name"], bool(widget.get("sfr", False)))
-        return core.dashboard.upsert(widget).__dict__
+            refs = [(widget.get("name"), widget.get("sfr", False))] if widget.get("name") else []
+            refs += [(v.get("name"), v.get("sfr", False)) for v in widget.get("vars") or [] if isinstance(v, dict)]
+            for name, sfr in refs:
+                core.device.variable(str(name), bool(sfr))
+        return asdict(core.dashboard.upsert(widget))
+
+    @app.post("/api/dashboard/script/{widget_id}/start", tags=["dashboard"])
+    def dashboard_script_start(widget_id: str):
+        """Run the script of a script button (armed only)."""
+        return core.dashboard_script_start(widget_id)
+
+    @app.post("/api/dashboard/script/{widget_id}/stop", tags=["dashboard"])
+    def dashboard_script_stop(widget_id: str):
+        """Ask the script of a script button to stop."""
+        return core.dashboard_script_stop(widget_id)
+
+    @app.post("/api/dashboard/logger/{widget_id}/start", tags=["dashboard"])
+    def logger_start(widget_id: str):
+        """Start the data logger of a logger widget."""
+        return core.dashboard.logger_start(widget_id)
+
+    @app.post("/api/dashboard/logger/{widget_id}/stop", tags=["dashboard"])
+    def logger_stop(widget_id: str):
+        """Stop a data logger."""
+        return core.dashboard.logger_stop(widget_id)
+
+    @app.post("/api/dashboard/logger/{widget_id}/pause", tags=["dashboard"])
+    def logger_pause(widget_id: str, paused: bool = Query(True)):
+        """Pause (``paused=true``) or resume a data logger."""
+        return core.dashboard.logger_pause(widget_id, paused)
 
     @app.delete("/api/dashboard/widgets/{widget_id}", tags=["dashboard"])
     def remove_widget(widget_id: str):
@@ -743,7 +835,10 @@ def _snapshot(core: AppCore) -> Dict[str, Any]:
         "script_state": dict(core.scripts.status(), session_script=core.script_path),
         "dashboard_state": core.dashboard.status(),
         "session": core.session_info(),
+        "program_info": core.program_info(),
     }
+    if core.programmer.output:
+        snapshot["program_output"] = {"text": core.programmer.output, "replace": True}
     if core.scope.last:
         snapshot["scope"] = core.scope.last
     if core.scripts.history:

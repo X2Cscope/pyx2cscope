@@ -186,6 +186,8 @@ class Device:
         self._variables: List[str] = []
         self._sfrs: List[str] = []
         self._disconnect_hooks: List[Callable[[], None]] = []
+        # more fields of every status (the app adds the session name), also of the published ones
+        self.status_extra: Optional[Callable[[], Dict[str, Any]]] = None
 
     # ------------------------------------------------------------------ connection
 
@@ -298,8 +300,8 @@ class Device:
             return False
 
     def status(self) -> Dict[str, Any]:
-        """Return the connection status for the GUI."""
-        return {
+        """Return the connection status for the GUI (with the fields of :attr:`status_extra`)."""
+        data = {
             "connected": self.connected,
             "params": self.params.to_dict(),
             "device_info": {k: str(v) for k, v in self.device_info.items()},
@@ -308,6 +310,9 @@ class Device:
             "sfrs": len(self._sfrs),
             "elf_changed": self.elf_changed(),
         }
+        if self.status_extra:
+            data.update(self.status_extra())
+        return data
 
     @contextmanager
     def use(self) -> Iterator[Any]:

@@ -4,6 +4,8 @@
   import Modal from "../components/Modal.svelte";
   import QrCode from "../components/QrCode.svelte";
   import { api, errorText } from "../lib/api";
+  import { pickFile } from "../lib/files.svelte";
+  import { DOCS_URL, ISSUES_URL, newIssueUrl, openExternal, RELEASES_URL, REPO_URL } from "../lib/links";
   import { app, applyTheme, theme, toast } from "../lib/state.svelte";
 
   let frequency = $state(20000);
@@ -76,6 +78,23 @@
     }
   }
 
+  // ---------------------------------------------------------------- programmer tool (Program panel of the Connect view)
+
+  const tools = $derived(app.program?.tools);
+
+  async function setProgrammer(changes: { backend?: string; mplab?: string; ipecmd?: string }) {
+    try {
+      await api.put("/api/program/paths", changes);
+    } catch (e) {
+      toast(errorText(e), "error");
+    }
+  }
+
+  async function browseTool(key: "mplab" | "ipecmd") {
+    const path = await pickFile("open", "program", { title: key === "mplab" ? "MPLAB CLI (mplab.cmd)" : "MPLAB IPE command line (ipecmd)" });
+    if (path) await setProgrammer({ [key]: path });
+  }
+
   function setTheme(value: "dark" | "light") {
     currentTheme = value;
     applyTheme(value);
@@ -97,6 +116,45 @@
         <button class:on={currentTheme === "light"} onclick={() => setTheme("light")}><Icon name="sun" size={14} /> Light</button>
       </div>
     </div>
+  </section>
+
+  {#if tools}
+    <section class="card col">
+      <h2>Programmer</h2>
+      <div class="dim">Tool that programs the HEX file into the target (Program panel of the Connect view).</div>
+      <div class="field">Use
+        <div class="segmented">
+          {#each [["auto", "Automatic"], ["mplab", "MPLAB CLI"], ["ipecmd", "MPLAB IPE"]] as [id, label] (id)}
+            <button class:on={tools.backend === id} disabled={!local} onclick={() => setProgrammer({ backend: id })}>{label}</button>
+          {/each}
+        </div>
+      </div>
+      {#each [["mplab", "MPLAB CLI", tools.mplab, tools.mplab_configured], ["ipecmd", "MPLAB IPE (ipecmd)", tools.ipecmd, tools.ipecmd_configured]] as [key, label, found, configured] (key)}
+        <div class="row wrap">
+          <span class="toolname">{label}</span>
+          {#if found}<span class="mono grow small" title={found}>{found}</span>{:else}<span class="warn grow small">not found</span>{/if}
+          {#if configured}
+            <button class="small" disabled={!local} onclick={() => setProgrammer({ [key]: "" })} title="Find it automatically again">Automatic</button>
+          {/if}
+          <button class="small" disabled={!local} onclick={() => browseTool(key as "mplab" | "ipecmd")}><Icon name="folder" size={13} /> Choose…</button>
+        </div>
+      {/each}
+      <div class="dim small">Automatic uses the MPLAB CLI (<span class="mono">npm install -g @mplab/cli</span>), else ipecmd of
+        the newest MPLAB X. Only the MPLAB CLI can list the connected programmers.</div>
+    </section>
+  {/if}
+
+  <section class="card col">
+    <div class="row"><h2 class="grow">Help and feedback</h2><span class="dim">pyX2Cscope {app.info?.version ?? ""}</span></div>
+    <div class="row wrap">
+      <button onclick={() => openExternal(DOCS_URL)}><Icon name="file" size={14} /> Documentation</button>
+      <button onclick={() => openExternal(REPO_URL)}><Icon name="code" size={14} /> pyX2Cscope on GitHub</button>
+      <button onclick={() => openExternal(RELEASES_URL)}><Icon name="download" size={14} /> Releases</button>
+      <button onclick={() => openExternal(ISSUES_URL)}><Icon name="search" size={14} /> Known issues</button>
+      <button class="primary" onclick={() => openExternal(newIssueUrl())}><Icon name="alert" size={14} /> Report an issue</button>
+    </div>
+    <div class="dim small">Something missing or not working? <b>Report an issue</b> opens a new GitHub issue with the
+      version and the system already filled in (you need a GitHub account).</div>
   </section>
 
   <section class="card col">
@@ -195,6 +253,11 @@
 
   .urls {
     gap: 6px;
+  }
+
+  .toolname {
+    width: 150px;
+    flex: none;
   }
 
   .notice {

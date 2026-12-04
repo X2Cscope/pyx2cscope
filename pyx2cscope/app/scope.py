@@ -22,6 +22,7 @@ class ScopeChannelConfig:
     gain: float = 1.0
     offset: float = 0.0
     visible: bool = True
+    color: str = ""               # CSS colour of the trace; "" uses the default colour of the channel slot
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "ScopeChannelConfig":

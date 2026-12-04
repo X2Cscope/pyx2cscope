@@ -6,21 +6,44 @@
 - **Restore** writes back every value changed since arming and disarms.
 
 The widget values are polled in their own thread (topic ``dashboard_values``), independent of the watch list.
+
+A widget is bound to one variable (``name``/``sfr``), to several (``vars``: multi-trend, X-Y plot, data
+logger), or to none (text, group, picture, scope plot, scope control). ``props`` holds the settings of its
+type (thresholds, colours, style, ...); the frontend defines them, the backend only checks the size.
+The layout is a 12-column grid, or a free canvas in pixels (``layout``, ``canvas``).
 """
 
+import json
 import logging
 import threading
 import time
 import uuid
 from dataclasses import asdict, dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
+from pyx2cscope.app.datalogger import DataLogger, LoggerConfig
 from pyx2cscope.app.device import Device, NotConnectedError, json_value
 
+DASHBOARD_FORMAT = "pyx2cscope-dashboard"
+DASHBOARD_VERSION = 2
+DASHBOARD_SUFFIX = ".x2cd.json"
 RAMP_STEP_S = 0.05
 DEFAULT_POLL_S = 0.1
 MIN_POLL_S = 0.02
-WIDGET_KINDS = ("auto", "bool", "enum", "bits", "int", "float", "array", "gauge", "trend", "label")
+MAX_POLL_S = 10.0
+MAX_WIDGETS = 400
+MAX_VARS = 32
+MAX_PROPS_BYTES = 4 * 1024 * 1024        # an embedded SVG picture
+LAYOUTS = ("grid", "free")
+DEFAULT_CANVAS = {"width": 1280, "height": 800, "snap": 10}
+# kinds bound to one variable (auto: from the variable type)
+VALUE_KINDS = ("auto", "bool", "enum", "bits", "int", "float", "array", "gauge", "trend", "label",
+               "numeric", "led", "bar", "knob", "button")
+# kinds bound to the variables in ``vars``
+MULTI_KINDS = ("multitrend", "xy", "logger")
+# kinds without a variable
+STATIC_KINDS = ("text", "group", "picture", "scope", "scopectl", "script")
+WIDGET_KINDS = VALUE_KINDS + MULTI_KINDS + STATIC_KINDS
 
 
 class NotArmedError(RuntimeError):
@@ -31,7 +54,7 @@ class NotArmedError(RuntimeError):
 class Widget:
     """One dashboard tile."""
 
-    name: str
+    name: str = ""
     sfr: bool = False
     kind: str = "auto"
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:8])
@@ -46,11 +69,45 @@ class Widget:
     step: Optional[float] = None
     ramp_rate: float = 0.0
     writable: bool = True
+    vars: List[Dict[str, Any]] = field(default_factory=list)     # [{"name", "sfr", "label", "color"}]
+    props: Dict[str, Any] = field(default_factory=dict)
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "Widget":
         """Create a widget from a dict, ignoring unknown keys."""
-        return cls(**{k: v for k, v in data.items() if k in cls.__dataclass_fields__})
+        widget = cls(**{k: v for k, v in data.items() if k in cls.__dataclass_fields__})
+        widget.vars = [{"name": str(v.get("name", "")), "sfr": bool(v.get("sfr")), "label": str(v.get("label") or ""),
+                        "color": str(v.get("color") or "")}
+                       for v in (widget.vars or []) if isinstance(v, dict) and v.get("name")]
+        widget.props = dict(widget.props or {}) if isinstance(widget.props, dict) else {}
+        return widget
+
+    def variables(self) -> List[tuple]:
+        """Return the ``(name, sfr)`` pairs the widget reads."""
+        if self.kind in MULTI_KINDS:
+            return [(v["name"], v["sfr"]) for v in self.vars]
+        if self.kind in STATIC_KINDS or not self.name:
+            return []
+        return [(self.name, self.sfr)]
+
+    def validate(self):
+        """Check the widget.
+
+        Raises:
+            ValueError: If the kind is unknown, the limits are inverted, the variable is missing or the props are too large.
+        """
+        if self.kind not in WIDGET_KINDS:
+            raise ValueError(f"unknown widget kind {self.kind!r}")
+        if self.kind in VALUE_KINDS and not self.name:
+            raise ValueError(f"a {self.kind} widget needs a variable")
+        if self.minimum is not None and self.maximum is not None and self.minimum > self.maximum:
+            raise ValueError("minimum is larger than maximum")
+        if self.ramp_rate < 0:
+            raise ValueError("ramp_rate must not be negative")
+        if len(self.vars) > MAX_VARS:
+            raise ValueError(f"at most {MAX_VARS} variables per widget")
+        if len(json.dumps(self.props)) > MAX_PROPS_BYTES:
+            raise ValueError("widget settings too large (picture?)")
 
 
 class DashboardService:
@@ -65,6 +122,11 @@ class DashboardService:
         self.device = device
         self.widgets: List[Widget] = []
         self.poll_s = DEFAULT_POLL_S
+        self.layout = "grid"
+        self.canvas: Dict[str, Any] = dict(DEFAULT_CANVAS)
+        self.loggers: Dict[str, DataLogger] = {}
+        # checks the CSV file of a logger (the shared folders of the app); set by the app
+        self.check_path: Callable[[str], str] = lambda p: p
         self.armed = False
         self.originals: Dict[str, Any] = {}      # "sfr:name" -> value before the first write since arming
         self._ramps: Dict[str, threading.Event] = {}
@@ -78,13 +140,15 @@ class DashboardService:
     def to_dict(self) -> Dict[str, Any]:
         """Return the layout (for sessions)."""
         with self._lock:
-            return {"poll_s": self.poll_s, "widgets": [asdict(w) for w in self.widgets]}
+            return {"poll_s": self.poll_s, "layout": self.layout, "canvas": dict(self.canvas),
+                    "widgets": [asdict(w) for w in self.widgets]}
 
     def status(self) -> Dict[str, Any]:
-        """Return the layout and the safety state."""
+        """Return the layout, the safety state and the state of the data loggers."""
         data = self.to_dict()
         with self._lock:
-            data.update(armed=self.armed, changed=sorted(self.originals), ramping=sorted(self._ramps))
+            data.update(armed=self.armed, changed=sorted(self.originals), ramping=sorted(self._ramps),
+                        loggers={i: lg.status() for i, lg in self.loggers.items()})
         return data
 
     def _publish(self):
@@ -96,9 +160,23 @@ class DashboardService:
         Args:
             data: As returned by :meth:`to_dict`.
         """
+        data = data or {}
+        widgets = []
+        for item in data.get("widgets", [])[:MAX_WIDGETS]:
+            widget = Widget.from_dict(item)
+            try:
+                widget.validate()
+            except ValueError as e:
+                logging.warning("dashboard widget %s skipped: %s", widget.id, e)
+                continue
+            widgets.append(widget)
+        canvas = dict(DEFAULT_CANVAS, **{k: v for k, v in (data.get("canvas") or {}).items() if k in DEFAULT_CANVAS})
         with self._lock:
-            self.widgets = [Widget.from_dict(w) for w in (data or {}).get("widgets", [])]
-            self.poll_s = max(MIN_POLL_S, float((data or {}).get("poll_s", self.poll_s)))
+            self.widgets = widgets
+            self.poll_s = min(MAX_POLL_S, max(MIN_POLL_S, float(data.get("poll_s", self.poll_s))))
+            self.layout = data.get("layout") if data.get("layout") in LAYOUTS else "grid"
+            self.canvas = {k: max(1, int(v)) for k, v in canvas.items()}
+        self._drop_loggers()
         self._publish()
 
     def upsert(self, data: Dict[str, Any]) -> Widget:
@@ -108,16 +186,13 @@ class DashboardService:
             data: The widget fields.
 
         Raises:
-            ValueError: If the limits are inverted or the kind is unknown.
+            ValueError: If the limits are inverted, the kind is unknown or the variable is missing.
         """
         widget = Widget.from_dict(data)
-        if widget.kind not in WIDGET_KINDS:
-            raise ValueError(f"unknown widget kind {widget.kind!r}")
-        if widget.minimum is not None and widget.maximum is not None and widget.minimum > widget.maximum:
-            raise ValueError("minimum is larger than maximum")
-        if widget.ramp_rate < 0:
-            raise ValueError("ramp_rate must not be negative")
+        widget.validate()
         with self._lock:
+            if len(self.widgets) >= MAX_WIDGETS and all(w.id != widget.id for w in self.widgets):
+                raise ValueError(f"at most {MAX_WIDGETS} widgets")
             self.widgets = [w for w in self.widgets if w.id != widget.id] + [widget]
         self._publish()
         return widget
@@ -126,7 +201,72 @@ class DashboardService:
         """Remove a widget (no error if it does not exist)."""
         with self._lock:
             self.widgets = [w for w in self.widgets if w.id != widget_id]
+        self._drop_loggers()
         self._publish()
+
+    # ------------------------------------------------------------------ data loggers
+
+    def _drop_loggers(self):
+        """Stop the loggers whose widget is gone."""
+        with self._lock:
+            ids = {w.id for w in self.widgets}
+            gone = [i for i in self.loggers if i not in ids]
+            stopped = [self.loggers.pop(i) for i in gone]
+        for logger in stopped:
+            logger.stop()
+
+    def logger_start(self, widget_id: str) -> Dict[str, Any]:
+        """Start the data logger of a logger widget (logs every dashboard variable if it has none of its own).
+
+        Raises:
+            KeyError: If there is no such widget.
+            ValueError: If it is not a logger or a setting is wrong.
+            NotConnectedError: If the target is not connected.
+        """
+        widget = self.widget(widget_id)
+        if widget.kind != "logger":
+            raise ValueError("not a data logger")
+        if not self.device.connected:
+            raise NotConnectedError("not connected")
+        if widget.vars:
+            variables = [(v["name"], v["sfr"], v["label"] or v["name"]) for v in widget.vars]
+        else:
+            with self._lock:
+                pairs = dict.fromkeys(p for w in self.widgets if w.kind != "logger" for p in w.variables())
+            variables = [(name, sfr, name) for name, sfr in pairs]
+        config = LoggerConfig.from_props(widget.props, variables)
+        config.file = self.check_path(config.file)
+        with self._lock:
+            old = self.loggers.get(widget_id)
+        if old and old.running:
+            old.stop()
+        logger = DataLogger(self.device, config, self._publish)
+        with self._lock:
+            self.loggers[widget_id] = logger
+        logger.start()
+        return logger.status()
+
+    def logger_stop(self, widget_id: str) -> Dict[str, Any]:
+        """Stop a data logger (no error if it does not run)."""
+        with self._lock:
+            logger = self.loggers.get(widget_id)
+        if logger:
+            logger.stop()
+            return logger.status()
+        return {"running": False}
+
+    def logger_pause(self, widget_id: str, paused: bool) -> Dict[str, Any]:
+        """Pause or resume a data logger.
+
+        Raises:
+            KeyError: If the logger does not run.
+        """
+        with self._lock:
+            logger = self.loggers.get(widget_id)
+        if not logger or not logger.running:
+            raise KeyError("the logger does not run")
+        logger.pause(paused)
+        return logger.status()
 
     def widget(self, widget_id: str) -> Widget:
         """Return a widget.
@@ -175,8 +315,8 @@ class DashboardService:
         widget = self.widget(widget_id)
         if not self.armed:
             raise NotArmedError("arm the dashboard before writing")
-        if not widget.writable:
-            raise ValueError(f"widget {widget.label or widget.name} is read-only")
+        if not widget.writable or widget.kind not in VALUE_KINDS:
+            raise ValueError(f"widget {widget.label or widget.name or widget.kind} is read-only")
         value = float(value)
         if widget.minimum is not None and value < widget.minimum:
             raise ValueError(f"{value:g} is below the minimum {widget.minimum:g}")
@@ -265,7 +405,7 @@ class DashboardService:
     def read_once(self) -> Dict[str, Any]:
         """Read every widget variable now and publish the values."""
         with self._lock:
-            targets = {(w.name, w.sfr) for w in self.widgets if w.kind != "label"}
+            targets = {pair for w in self.widgets if w.kind != "logger" for pair in w.variables()}
         values = {}
         for name, sfr in targets:
             try:
@@ -291,6 +431,10 @@ class DashboardService:
         """Stop the polling thread and every ramp."""
         self._stop.set()
         self.disarm()
+        with self._lock:
+            loggers = list(self.loggers.values())
+        for logger in loggers:
+            logger.stop()
         if self._thread:
             self._thread.join(timeout=2)
 

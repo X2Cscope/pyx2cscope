@@ -17,7 +17,7 @@ MAX_RECENT = 12
 RECENT_FILE = "app_recent_sessions.json"
 AUTOSAVE_FILE = "app_last_session.json"
 # Keys of a session that hold file paths: (section, key)
-PATH_KEYS = (("connection", "elf_file"), ("script", "path"))
+PATH_KEYS = (("connection", "elf_file"), ("script", "path"), ("program", "hex_file"))
 
 
 def config_dir() -> str:

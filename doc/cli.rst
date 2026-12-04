@@ -60,10 +60,12 @@ Quick reference
      - Ask twice for the password other computers sign in with (at least 6
        characters), store it and exit.  For headless systems such as the
        Raspberry Pi service; otherwise use the **Settings** view.
-   * - ``--dashboard``
+   * - ``--dashboard [<file>]``
      - —
      - Open only the dashboard (desktop window, or with ``-w`` the browser
-       page ``/dashboard``).
+       page ``/dashboard``).  With a dashboard file (``.x2cd.json``, saved
+       in the dashboard with **Save**), load it and connect with the
+       connection stored in it; ``-e`` or ``--session`` take precedence.
    * - ``--session <file>``
      - —
      - Open this session file at start and connect.
@@ -130,6 +132,12 @@ Open only the dashboard:
 .. code-block:: console
 
    pyX2Cscope.exe -e firmware.elf -p AUTO --dashboard
+
+Open a saved dashboard; it connects with the variable file and interface stored in it:
+
+.. code-block:: console
+
+   pyX2Cscope.exe --dashboard motor.x2cd.json
 
 Run with verbose logging to the terminal:
 

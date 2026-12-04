@@ -9,7 +9,8 @@
   let open = $state(false);
   let output: HTMLPreElement | undefined = $state();
 
-  const path = $derived(app.script?.path || app.script?.session_script || "");
+  // the running script, else the script of the session (none if the session has none)
+  const path = $derived((app.script?.running ? app.script.path : app.script?.session_script) || "");
   const running = $derived(!!app.script?.running);
   const lastLine = $derived.by(() => {
     const lines = app.scriptOutput.trimEnd().split("\n");

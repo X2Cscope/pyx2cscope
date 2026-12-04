@@ -19,6 +19,8 @@ FILE_KINDS = {
     "script": ["Python scripts (*.py)", "All files (*.*)"],
     "dashboard": ["Dashboards (*.x2cd.json;*.json)", "All files (*.*)"],
     "csv": ["CSV files (*.csv)", "All files (*.*)"],
+    "hex": ["Firmware images (*.hex;*.elf)", "All files (*.*)"],
+    "program": ["Programs (*.exe;*.cmd;*.bat;*.sh)", "All files (*.*)"],
     "any": ["All files (*.*)"],
 }
 UPLOAD_DIR_NAME = "pyx2cscope_uploads"

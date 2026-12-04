@@ -1,143 +1,170 @@
 <script lang="ts">
-  // One dashboard tile. The control is chosen from the variable type (or the kind set by the user).
+  // One dashboard widget: frame, title and the body of its type (see registry.ts). Writes go through
+  // the backend, which checks Arm, the limits and ramps the value.
   import Icon from "../components/Icon.svelte";
   import { api, errorText } from "../lib/api";
-  import { describe, enumName } from "../lib/describe.svelte";
+  import { describe } from "../lib/describe.svelte";
   import { app, formatValue, toast, valueKey } from "../lib/state.svelte";
   import type { Widget } from "../lib/types";
-  import Sparkline from "./Sparkline.svelte";
+  import { VALUE_KINDS, widgetType } from "./registry";
+  import Bar from "./widgets/Bar.svelte";
+  import Gauge from "./widgets/Gauge.svelte";
+  import Knob from "./widgets/Knob.svelte";
+  import Led from "./widgets/Led.svelte";
+  import Logger from "./widgets/Logger.svelte";
+  import MultiTrend from "./widgets/MultiTrend.svelte";
+  import Numeric from "./widgets/Numeric.svelte";
+  import Picture from "./widgets/Picture.svelte";
+  import PushButton from "./widgets/PushButton.svelte";
+  import ScopeControl from "./widgets/ScopeControl.svelte";
+  import ScopePlot from "./widgets/ScopePlot.svelte";
+  import ScriptButton from "./widgets/ScriptButton.svelte";
+  import ValueWidget from "./widgets/ValueWidget.svelte";
+  import XYPlot from "./widgets/XYPlot.svelte";
 
-  let { widget, editing, history, onsettings, onremove }: {
-    widget: Widget; editing: boolean; history: number[]; onsettings: () => void; onremove: () => void;
+  let { widget, editing, selected = false, onsettings, onremove }: {
+    widget: Widget; editing: boolean; selected?: boolean; onsettings: () => void; onremove: () => void;
   } = $props();
 
-  let draft = $state<number | null>(null);
+  const LARGE_RANGE = 1e12;
+  const DEFAULT_SPAN = 1000;
   let busy = $state(false);
 
-  const d = $derived(describe(widget.name, widget.sfr));
+  const type = $derived(widgetType(widget.kind));
+  const bound = $derived(type.binding === "one" && !!widget.name);
+  const d = $derived(bound && app.status?.connected ? describe(widget.name, widget.sfr) : null);
   const kind = $derived(widget.kind === "auto" ? (d?.kind ?? "int") : widget.kind);
-  const value = $derived(app.dashboardValues[valueKey(widget.name, widget.sfr)]);
-  const ramping = $derived(app.dashboard?.ramping.includes(valueKey(widget.name, widget.sfr)) ?? false);
-  const changed = $derived(app.dashboard?.changed.some((k) => k === valueKey(widget.name, widget.sfr) || k.startsWith(`${valueKey(widget.name, widget.sfr)}[`)) ?? false);
+  const key = $derived(valueKey(widget.name, widget.sfr));
+  const value = $derived(bound ? app.dashboardValues[key] : undefined);
+  const ramping = $derived(bound && (app.dashboard?.ramping.includes(key) ?? false));
+  const changed = $derived(bound && (app.dashboard?.changed.some((k) => k === key || k.startsWith(`${key}[`)) ?? false));
   const armed = $derived(!!app.dashboard?.armed);
-  const canWrite = $derived(widget.writable && armed && !editing && !!app.status?.connected);
-  const minimum = $derived(widget.minimum ?? d?.minimum ?? 0);
-  const maximum = $derived(widget.maximum ?? d?.maximum ?? 100);
-  const sliderMin = $derived(Number.isFinite(minimum) && Math.abs(minimum) < 1e12 ? minimum : -1000);
-  const sliderMax = $derived(Number.isFinite(maximum) && Math.abs(maximum) < 1e12 ? maximum : 1000);
-  const step = $derived(widget.step ?? (d?.integer === false ? (sliderMax - sliderMin) / 1000 : 1));
-  const title = $derived(widget.label || widget.name);
+  const canWrite = $derived(widget.writable && armed && !editing && !!app.status?.connected && !busy);
+  const minimum = $derived(finite(widget.minimum ?? d?.minimum, 0, -DEFAULT_SPAN));
+  const maximum = $derived(finite(widget.maximum ?? d?.maximum, 100, DEFAULT_SPAN));
+  const step = $derived(widget.step ?? (d?.integer === false ? (maximum - minimum) / 1000 : 1));
+  const title = $derived(widget.label || widget.name || (widget.kind === "group" || widget.kind === "text" ? "" : type.title));
+  // no background or frame unless "Background and frame" is set (the group always has its frame)
+  const card = $derived(widget.props.card === true && widget.kind !== "group");
+  const showTitle = $derived(!["text", "picture", "group", "button"].includes(widget.kind) && !!title && widget.props.show_title !== false);
 
-  async function write(target: number, element: number | null = null) {
-    if (!canWrite) return;
+  /** A limit of the variable type, replaced when missing or too large for a slider. */
+  function finite(v: number | null | undefined, missing: number, huge: number): number {
+    if (v === null || v === undefined || !Number.isFinite(v)) return missing;
+    return Math.abs(v) < LARGE_RANGE ? v : huge;
+  }
+
+  async function write(target: number, options: { element?: number; confirmed?: boolean } = {}) {
+    if (!canWrite && !options.confirmed) return;
+    if (!widget.writable || !armed || !app.status?.connected) return;
+    if (widget.props.confirm && !options.confirmed && !confirm(`Write ${formatValue(target)} to ${widget.name}?`)) return;
     busy = true;
     try {
-      await api.post("/api/dashboard/write", { id: widget.id, value: target, element });
+      await api.post("/api/dashboard/write", { id: widget.id, value: target, element: options.element ?? null });
     } catch (e) {
-      toast(`${title}: ${errorText(e)}`, "error");
+      toast(`${title || widget.name}: ${errorText(e)}`, "error");
     } finally {
       busy = false;
-      draft = null;
     }
   }
-
-  function gaugePath(fraction: number) {
-    const f = Math.max(0, Math.min(1, fraction));
-    const angle = Math.PI * (1 - f);
-    const x = 50 + 40 * Math.cos(angle);
-    const y = 50 - 40 * Math.sin(angle);
-    return `M10,50 A40,40 0 0 1 ${x.toFixed(2)},${y.toFixed(2)}`;
-  }
-
-  const fraction = $derived(typeof value === "number" ? (value - sliderMin) / (sliderMax - sliderMin || 1) : 0);
-  const bits = $derived(Math.min(32, Math.max(1, (d?.bit_size || (d?.byte_size ?? 2) * 8))));
 </script>
 
-<div class="tile" class:editing class:changed class:armed>
-  <div class="head row">
-    <span class="title grow" title={widget.name}>{title}</span>
-    {#if ramping}<span class="badge warn small">ramping</span>{/if}
-    {#if changed && !editing}<span class="badge small" title="Changed since arming; Restore writes the old value back">changed</span>{/if}
-    {#if editing}
-      <button class="ghost small icon" onclick={onsettings} title="Settings"><Icon name="edit" size={13} /></button>
-      <button class="ghost small icon danger" onclick={onremove} title="Remove"><Icon name="trash" size={13} /></button>
-    {/if}
-  </div>
-
-  <div class="body">
-    {#if value === undefined || value === null}
-      <div class="big dim">–</div>
-    {:else if kind === "bool"}
-      {#if widget.writable}
-        <button class="toggle" class:on={!!value} disabled={!canWrite || busy} onclick={() => write(value ? 0 : 1)}>
-          <span class="knob"></span>{value ? "ON" : "OFF"}
-        </button>
-      {:else}
-        <div class="led" class:on={!!value}></div>
-      {/if}
-    {:else if kind === "enum" && d}
-      <div class="enum">
-        {#each Object.entries(d.enum) as [label, v] (label)}
-          <button class:on={value === v} disabled={!canWrite || busy || !widget.writable} onclick={() => write(v)}>{label}</button>
-        {/each}
-      </div>
-    {:else if kind === "bits"}
-      <div class="big mono">{formatValue(value)}<span class="unit">{widget.unit}</span></div>
-      <div class="bits">
-        {#each { length: bits } as _, i (i)}
-          {@const bit = bits - 1 - i}
-          <button class="bit mono" class:on={(Number(value) >> bit) & 1} disabled={!canWrite || busy || !widget.writable}
-            onclick={() => write(Number(value) ^ (1 << bit))} title="bit {bit}">{bit}</button>
-        {/each}
-      </div>
-    {:else if kind === "array" && Array.isArray(value)}
-      {@const values = value as number[]}
-      {@const top = Math.max(...values.map((v) => Math.abs(Number(v) || 0)), 1e-9)}
-      <div class="bars">
-        {#each values as v, i (i)}
-          <div class="bar" title="[{i}] = {formatValue(v)}">
-            <div class="fill" class:neg={v < 0} style:height="{(Math.abs(Number(v) || 0) / top) * 100}%"></div>
-          </div>
-        {/each}
-      </div>
-    {:else if kind === "gauge"}
-      <svg viewBox="0 0 100 60" class="gauge">
-        <path d={gaugePath(1)} class="track" />
-        <path d={gaugePath(fraction)} class="value" />
-        <text x="50" y="50" text-anchor="middle">{formatValue(value, 4)}</text>
-      </svg>
-      <div class="row dim range"><span>{sliderMin}</span><span class="grow"></span><span>{widget.unit}</span><span class="grow"></span><span>{sliderMax}</span></div>
-    {:else if kind === "label"}
-      <div class="big mono">{formatValue(value)}<span class="unit">{widget.unit}</span></div>
-    {:else}
-      <div class="big mono">{enumName(d, value) ?? formatValue(draft ?? value, 5)}<span class="unit">{widget.unit}</span></div>
-      {#if widget.writable && kind !== "trend"}
-        <div class="row slider">
-          <input type="range" min={sliderMin} max={sliderMax} {step} value={draft ?? value} disabled={!canWrite || busy}
-            oninput={(e) => (draft = Number(e.currentTarget.value))} onchange={(e) => write(Number(e.currentTarget.value))} />
-          <input type="number" class="num" {step} placeholder="set" disabled={!canWrite || busy}
-            onkeydown={(e) => { if (e.key === "Enter") { write(Number(e.currentTarget.value)); e.currentTarget.value = ""; } }} />
-        </div>
-      {/if}
-    {/if}
-  </div>
-
-  {#if kind !== "array" && kind !== "enum" && history.length > 1}
-    <div class="trend"><Sparkline values={history} height={kind === "trend" ? 80 : 28} /></div>
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div class="tile kind-{widget.kind}" class:editing class:selected class:changed class:armed={armed && widget.writable && card}
+  class:card style:background={widget.props.background || null} style:color={widget.props.text_color || null}
+  style:border-color={widget.kind === "group" ? widget.props.color || null : null}
+  ondblclick={(e) => { if (editing) { e.stopPropagation(); onsettings(); } }}>
+  {#if widget.kind === "group"}
+    <div class="grouptitle" style:color={widget.props.text_color || null}>{widget.label}</div>
   {/if}
+  {#if showTitle || ramping || (changed && !editing)}
+    <div class="head row">
+      <span class="title grow" title={widget.name || type.title}>{showTitle ? title : ""}</span>
+      {#if ramping}<span class="badge warn small">ramping</span>{/if}
+      {#if changed && !editing}<span class="badge small" title="Changed since arming; Restore writes the old value back">changed</span>{/if}
+    </div>
+  {/if}
+  {#if editing}
+    <div class="tools">
+      <button class="ghost small icon" onclick={onsettings} title="Settings (double-click)"><Icon name="edit" size={13} /></button>
+      <button class="ghost small icon danger" onclick={onremove} title="Remove (Del)"><Icon name="trash" size={13} /></button>
+    </div>
+  {/if}
+
+  <div class="content">
+    {#if widget.kind === "gauge"}
+      <Gauge {value} {minimum} {maximum} unit={widget.unit} props={widget.props} />
+    {:else if widget.kind === "numeric"}
+      <Numeric {value} unit={widget.unit} props={widget.props} />
+    {:else if widget.kind === "bar"}
+      <Bar {value} {minimum} {maximum} unit={widget.unit} props={widget.props} />
+    {:else if widget.kind === "led"}
+      <Led {value} props={widget.props} />
+    {:else if widget.kind === "knob"}
+      <Knob {value} {minimum} {maximum} {step} unit={widget.unit} props={widget.props} enabled={canWrite} onwrite={(v) => write(v)} />
+    {:else if widget.kind === "button"}
+      <PushButton {value} title={title || "Button"} props={widget.props} enabled={canWrite} onwrite={write} />
+    {:else if widget.kind === "multitrend"}
+      <MultiTrend vars={widget.vars} props={widget.props} />
+    {:else if widget.kind === "xy"}
+      <XYPlot vars={widget.vars} props={widget.props} />
+    {:else if widget.kind === "script"}
+      <ScriptButton {widget} enabled={armed && !editing} />
+    {:else if widget.kind === "logger"}
+      <Logger {widget} enabled={!editing} />
+    {:else if widget.kind === "scope"}
+      <ScopePlot props={widget.props} />
+    {:else if widget.kind === "scopectl"}
+      <ScopeControl props={widget.props} enabled={!editing} />
+    {:else if widget.kind === "picture"}
+      <Picture props={widget.props} {editing} />
+    {:else if widget.kind === "text"}
+      <div class="text" style:font-size="{widget.props.size ?? 18}px" style:text-align={widget.props.align ?? "left"}
+        style:font-weight={widget.props.bold ? 650 : 400}>{widget.props.text ?? ""}</div>
+    {:else if widget.kind === "group"}
+      <span></span>
+    {:else if VALUE_KINDS.includes(widget.kind)}
+      <ValueWidget {widget} {kind} {value} {minimum} {maximum} {step} enabled={canWrite} onwrite={write} />
+    {/if}
+  </div>
 </div>
 
 <style>
   .tile {
+    position: relative;
     height: 100%;
     display: flex;
     flex-direction: column;
-    background: var(--bg-elev);
-    border: 1px solid var(--border);
+    background: transparent;
+    border: 1px solid transparent;
     border-radius: 10px;
-    padding: 10px 12px;
+    padding: 4px 6px;
     overflow: hidden;
     transition: border-color 0.15s;
+  }
+
+  .tile.card {
+    background: var(--bg-elev);
+    border-color: var(--border);
+    padding: 10px 12px;
+  }
+
+  .tile.kind-group {
+    border: 2px solid var(--border);
+    background: transparent;
+    padding-top: 18px;
+    overflow: visible;
+  }
+
+  .grouptitle {
+    position: absolute;
+    top: -10px;
+    left: 12px;
+    padding: 0 6px;
+    background: var(--bg);
+    font-weight: 600;
+    font-size: 13px;
+    color: var(--text-dim);
   }
 
   .tile.armed {
@@ -148,14 +175,44 @@
     box-shadow: inset 3px 0 0 var(--warn);
   }
 
+  /* edit mode: nothing around a widget; a faint outline on hover, the accent contour when selected */
   .tile.editing {
-    border-style: dashed;
     cursor: move;
+    overflow: visible;
+  }
+
+  .tile.editing:hover:not(.selected) {
+    outline: 1px dashed color-mix(in srgb, var(--text-dim) 55%, transparent);
+    outline-offset: 1px;
+  }
+
+  .tile.selected {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+
+  .tools {
+    position: absolute;
+    top: -12px;
+    right: -6px;
+    z-index: 3;
+    display: none;
+    gap: 2px;
+    padding: 1px 3px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg-elev);
+  }
+
+  .tile.selected .tools,
+  .tile.editing:hover .tools {
+    display: flex;
   }
 
   .head {
     gap: 6px;
     min-height: 22px;
+    flex: none;
   }
 
   .title {
@@ -171,170 +228,16 @@
     font-size: 10.5px;
   }
 
-  .body {
+  .content {
     flex: 1;
     min-height: 0;
     display: flex;
     flex-direction: column;
-    justify-content: center;
-    gap: 8px;
   }
 
-  .big {
-    font-size: 28px;
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
+  .text {
+    white-space: pre-wrap;
+    line-height: 1.25;
     overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .unit {
-    font-size: 14px;
-    color: var(--text-dim);
-    margin-left: 6px;
-    font-weight: 400;
-  }
-
-  .toggle {
-    height: 52px;
-    width: 120px;
-    border-radius: 26px;
-    font-weight: 600;
-    justify-content: flex-start;
-    gap: 12px;
-    padding: 0 8px;
-  }
-
-  .toggle .knob {
-    width: 36px;
-    height: 36px;
-    border-radius: 50%;
-    background: var(--border);
-    transition: background 0.15s;
-  }
-
-  .toggle.on {
-    border-color: var(--ok);
-    background: color-mix(in srgb, var(--ok) 18%, transparent);
-  }
-
-  .toggle.on .knob {
-    background: var(--ok);
-  }
-
-  .led {
-    width: 44px;
-    height: 44px;
-    border-radius: 50%;
-    background: var(--border);
-  }
-
-  .led.on {
-    background: var(--ok);
-    box-shadow: 0 0 18px var(--ok);
-  }
-
-  .enum {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-
-  .enum button {
-    height: 40px;
-    min-width: 64px;
-  }
-
-  .enum button.on {
-    border-color: var(--accent);
-    background: var(--accent-soft);
-    font-weight: 600;
-  }
-
-  .bits {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 3px;
-  }
-
-  .bit {
-    width: 30px;
-    height: 30px;
-    padding: 0;
-    font-size: 11px;
-  }
-
-  .bit.on {
-    background: color-mix(in srgb, var(--ok) 30%, transparent);
-    border-color: var(--ok);
-  }
-
-  .bars {
-    flex: 1;
-    display: flex;
-    align-items: flex-end;
-    gap: 2px;
-    min-height: 40px;
-  }
-
-  .bar {
-    flex: 1;
-    height: 100%;
-    display: flex;
-    align-items: flex-end;
-  }
-
-  .fill {
-    width: 100%;
-    background: var(--info);
-    border-radius: 2px 2px 0 0;
-  }
-
-  .fill.neg {
-    background: var(--warn);
-  }
-
-  .gauge {
-    width: 100%;
-    max-height: 120px;
-  }
-
-  .gauge path {
-    fill: none;
-    stroke-width: 8;
-    stroke-linecap: round;
-  }
-
-  .gauge .track {
-    stroke: var(--border);
-  }
-
-  .gauge .value {
-    stroke: var(--accent);
-  }
-
-  .gauge text {
-    fill: var(--text);
-    font-size: 13px;
-    font-weight: 600;
-  }
-
-  .range {
-    font-size: 11px;
-  }
-
-  .slider input[type="range"] {
-    flex: 1;
-    accent-color: var(--accent);
-    height: 28px;
-  }
-
-  .num {
-    width: 90px;
-  }
-
-  .trend {
-    margin-top: 4px;
   }
 </style>

@@ -1,10 +1,14 @@
 <script lang="ts">
   import Icon from "../components/Icon.svelte";
   import Modal from "../components/Modal.svelte";
+  import ProgramCard, { programTarget } from "../components/ProgramCard.svelte";
   import { api, errorText } from "../lib/api";
   import { basename, dirname, pickFile } from "../lib/files.svelte";
   import { app, toast } from "../lib/state.svelte";
   import type { ConnectionParams, RecentSession } from "../lib/types";
+
+  /** `onsessionconnected`: a session was opened and connected (the app then shows the Workbench). */
+  let { onsessionconnected }: { onsessionconnected?: () => void } = $props();
 
   const BAUD_RATES = [9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600, 1000000];
   const CAN_BAUD = [125000, 250000, 500000, 1000000];
@@ -84,6 +88,7 @@
         toast(`Session loaded, connection failed: ${result.error}`, "error");
       } else {
         toast(`Session ${basename(path)} loaded`, "success");
+        if (result.status?.connected) onsessionconnected?.();
       }
       if (result.unknown?.length) {
         toast(`Not in the variable file: ${result.unknown.join(", ")}`, "error");
@@ -94,6 +99,35 @@
       busy = false;
     }
   }
+
+  // "Program & connect" of a recent session: open it, program its HEX file, connect, then show the Workbench
+  let switchAfterProgram = false;
+
+  async function programSession(path: string) {
+    busy = true;
+    try {
+      const result = await api.post("/api/session/open", { path, connect: false });
+      if (result.missing.length) {
+        missing = result.missing;
+        missingSession = path;
+        return;
+      }
+      app.program = await api.get("/api/program");
+      switchAfterProgram = await programTarget(true);
+    } catch (e) {
+      toast(errorText(e), "error");
+    } finally {
+      busy = false;
+    }
+  }
+
+  $effect(() => {
+    const job = app.program?.state;
+    if (!switchAfterProgram || !job || job.running || !job.finished) return;
+    switchAfterProgram = false;
+    if (job.ok && app.status?.connected) onsessionconnected?.();
+    else if (!job.ok) toast(`Programming ${job.message}`, "error");
+  });
 
   async function openSessionFile() {
     const path = await pickFile("open", "session", { title: "Open a session or a configuration file" });
@@ -134,6 +168,46 @@
     await connect();
   }
 
+  // ---------------------------------------------------------------- remote: a pyX2Cscope on another computer
+
+  const REMOTE_KEY = "pyx2cscope-remote-hosts";
+  const DEFAULT_REMOTE_PORT = 5000;
+  const MAX_REMOTE_HOSTS = 8;
+  const storedHosts: { host: string; port: number }[] = JSON.parse(localStorage.getItem(REMOTE_KEY) || "[]");
+  let remoteMode = $state(false);
+  let remoteHost = $state(storedHosts[0]?.host ?? "");
+  let remotePort = $state(storedHosts[0]?.port ?? DEFAULT_REMOTE_PORT);
+  let remoteHosts = $state(storedHosts);
+
+  function rememberRemote(host: string, port: number) {
+    remoteHosts = [{ host, port }, ...remoteHosts.filter((r) => r.host !== host || r.port !== port)].slice(0, MAX_REMOTE_HOSTS);
+    localStorage.setItem(REMOTE_KEY, JSON.stringify(remoteHosts));
+  }
+
+  function forgetRemote(index: number) {
+    remoteHosts = remoteHosts.filter((_, i) => i !== index);
+    localStorage.setItem(REMOTE_KEY, JSON.stringify(remoteHosts));
+  }
+
+  async function openRemote(host = remoteHost.trim(), port = Number(remotePort)) {
+    if (!host || !port) return toast("Enter the IP address and the port", "error");
+    const pywebview = (window as any).pywebview;
+    busy = true;
+    try {
+      if (pywebview?.api?.open_remote) {
+        // desktop window: checks that it answers, then opens it in its own window
+        const result = await pywebview.api.open_remote(host, port);
+        if (!result?.ok) return toast(result?.error ?? "Could not open the remote pyX2Cscope", "error");
+      } else {
+        const base = host.includes(":") ? `http://[${host}]:${port}` : `http://${host}:${port}`;
+        window.open(`${base}/`, "_blank", "noopener");
+      }
+      rememberRemote(host, port);
+    } finally {
+      busy = false;
+    }
+  }
+
   const recent = $derived(app.session?.recent ?? []);
   const connected = $derived(!!app.status?.connected);
   const info = $derived(app.status?.device_info ?? {});
@@ -145,20 +219,52 @@
       <div class="row"><h2 class="grow">Connection</h2>
         {#if connected}<span class="badge ok"><span class="dot"></span>connected</span>{/if}</div>
 
-      <label class="field">Variable file (ELF, YML or PKL)
-        <div class="row">
-          <input class="grow mono" bind:value={params.elf_file} placeholder="Path of the firmware ELF file" disabled={connected} />
-          <button onclick={browse} disabled={connected}><Icon name="folder" /> Browse</button>
-        </div>
-      </label>
+      {#if !remoteMode}
+        <label class="field">Variable file (ELF, YML or PKL)
+          <div class="row">
+            <input class="grow mono" bind:value={params.elf_file} placeholder="Path of the firmware ELF file" disabled={connected} />
+            <button onclick={browse} disabled={connected}><Icon name="folder" /> Browse</button>
+          </div>
+        </label>
+      {/if}
 
       <div class="segmented">
-        <button class:on={params.interface === "serial"} disabled={connected} onclick={() => (params.interface = "serial")}>Serial</button>
-        <button class:on={params.interface === "tcp"} disabled={connected} onclick={() => (params.interface = "tcp")}>TCP/IP</button>
-        <button class:on={params.interface === "can"} disabled={connected} onclick={() => (params.interface = "can")}>CAN</button>
+        <button class:on={!remoteMode && params.interface === "serial"} disabled={connected}
+          onclick={() => { remoteMode = false; params.interface = "serial"; }}>Serial</button>
+        <button class:on={!remoteMode && params.interface === "tcp"} disabled={connected}
+          onclick={() => { remoteMode = false; params.interface = "tcp"; }}>TCP/IP</button>
+        <button class:on={!remoteMode && params.interface === "can"} disabled={connected}
+          onclick={() => { remoteMode = false; params.interface = "can"; }}>CAN</button>
+        <button class:on={remoteMode} onclick={() => (remoteMode = true)}
+          title="A pyX2Cscope running on another computer (e.g. a Raspberry Pi next to the target)">Remote</button>
       </div>
 
-      {#if params.interface === "serial"}
+      {#if remoteMode}
+        <div class="dim small">Opens a pyX2Cscope that runs on another computer, started with
+          <span class="mono">pyx2cscope -w --host 0.0.0.0</span> or with <b>Allow access from other computers</b> in its
+          Settings. It shows the same views and controls the target connected there; sign in with its password.</div>
+        <div class="row">
+          <label class="field grow">IP address or host name
+            <input bind:value={remoteHost} placeholder="192.168.0.50" onkeydown={(e) => e.key === "Enter" && openRemote()} /></label>
+          <label class="field">Port <input type="number" min="1" max="65535" bind:value={remotePort} style="width:110px"
+            onkeydown={(e) => e.key === "Enter" && openRemote()} /></label>
+        </div>
+        {#if remoteHosts.length}
+          <div class="col remotes">
+            {#each remoteHosts as r, i (r.host + ":" + r.port)}
+              <div class="row">
+                <button class="ghost small mono grow left" onclick={() => { remoteHost = r.host; remotePort = r.port; }}
+                  ondblclick={() => openRemote(r.host, r.port)} title="Double-click to open">{r.host}:{r.port}</button>
+                <button class="small icon ghost" onclick={() => forgetRemote(i)} title="Remove from the list"><Icon name="x" size={13} /></button>
+              </div>
+            {/each}
+          </div>
+        {/if}
+        <div class="row">
+          <button class="primary" onclick={() => openRemote()} disabled={busy || !remoteHost.trim()}><Icon name="external" />
+            {busy ? "Opening…" : "Open remote pyX2Cscope"}</button>
+        </div>
+      {:else if params.interface === "serial"}
         <div class="row">
           <label class="field grow">Port
             <select bind:value={params.port} disabled={connected}>
@@ -202,7 +308,7 @@
         </div>
       {/if}
 
-      <div class="row">
+      <div class="row" class:hidden={remoteMode}>
         {#if connected}
           <button class="primary" onclick={disconnect} disabled={busy}><Icon name="x" /> Disconnect</button>
         {:else}
@@ -230,6 +336,8 @@
     </section>
   </div>
 
+  {#if !remoteMode}<ProgramCard />{/if}
+
   <section class="card col">
     <div class="row">
       <h2 class="grow">Sessions</h2>
@@ -255,6 +363,10 @@
                 {#if entry.exists}
                   <button class="small" onclick={() => openSession(entry.path, true)} disabled={busy}><Icon name="play" size={13} /> Open &amp; connect</button>
                   <button class="small" onclick={() => openSession(entry.path, false)} disabled={busy}>Open</button>
+                  {#if app.info?.local !== false && app.program?.tools.available}
+                    <button class="small" onclick={() => programSession(entry.path)} disabled={busy || !!app.program?.state.running}
+                      title="Open the session, program its HEX file into the target, then connect"><Icon name="download" size={13} /> Program &amp; connect</button>
+                  {/if}
                 {:else}
                   <span class="badge warn">file missing</span>
                 {/if}
@@ -307,6 +419,18 @@
 
   .refresh {
     align-self: flex-end;
+  }
+
+  .hidden {
+    display: none;
+  }
+
+  .remotes {
+    gap: 2px;
+  }
+
+  .left {
+    justify-content: flex-start;
   }
 
   .kv td {

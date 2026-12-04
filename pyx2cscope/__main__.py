@@ -37,6 +37,7 @@ examples:
   pyX2Cscope -w --host 0.0.0.0 -wp 8080      reachable from other devices (they sign in with the password)
   pyX2Cscope --set-password                  set the password other computers sign in with
   pyX2Cscope --dashboard                     only the dashboard
+  pyX2Cscope --dashboard motor.x2cd.json     only the dashboard, loaded from the file and connected
   pyX2Cscope --install scipy pandas          install packages for scripts (executable only)
   pyX2Cscope --vscode-task ../my_project     add a 'Run pyX2Cscope' task to the VS Code project
 
@@ -172,8 +173,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--dashboard",
-        action="store_true",
-        help="Open only the dashboard (a window, or with -w the browser page /dashboard).",
+        nargs="?",
+        const=True,
+        default=False,
+        metavar="DASHBOARD_FILE",
+        help="Open only the dashboard (a window, or with -w the browser page /dashboard). With a dashboard file "
+        "(.x2cd.json), load it and connect with its connection unless -e or --session is given.",
     )
     parser.add_argument(
         "--session",
@@ -332,11 +337,15 @@ def _start_app(args: argparse.Namespace):
     """
     from pyx2cscope.app import launcher
 
+    dashboard = bool(args.dashboard)
+    dashboard_file = args.dashboard if isinstance(args.dashboard, str) else None
     if args.web:
         launcher.run_server(host=args.host, port=args.web_port, roots=args.root, elf=args.elf,
-                            serial_port=args.port, session=args.session, dashboard=args.dashboard)
+                            serial_port=args.port, session=args.session, dashboard=dashboard,
+                            dashboard_file=dashboard_file)
     else:
-        launcher.run_desktop(elf=args.elf, serial_port=args.port, session=args.session, dashboard=args.dashboard)
+        launcher.run_desktop(elf=args.elf, serial_port=args.port, session=args.session, dashboard=dashboard,
+                             dashboard_file=dashboard_file)
 
 
 if __name__ == "__main__":

@@ -174,7 +174,8 @@ class TestCLIExecutionModes:
         """Without options the app window opens."""
         cli.main([])
 
-        launcher.desktop.assert_called_once_with(elf=None, serial_port=None, session=None, dashboard=False)
+        launcher.desktop.assert_called_once_with(elf=None, serial_port=None, session=None, dashboard=False,
+                                                 dashboard_file=None)
         launcher.server.assert_not_called()
 
     def test_web_server_with_w_flag(self, launcher):
@@ -202,8 +203,18 @@ class TestCLIExecutionModes:
         """--dashboard opens the dashboard window, with -w the dashboard page."""
         cli.main(["--dashboard"])
         assert launcher.desktop.call_args.kwargs["dashboard"] is True
+        assert launcher.desktop.call_args.kwargs["dashboard_file"] is None
         cli.main(["--dashboard", "-w"])
         assert launcher.server.call_args.kwargs["dashboard"] is True
+
+    def test_dashboard_file(self, launcher):
+        """--dashboard <file> opens the dashboard and loads the file."""
+        cli.main(["--dashboard", "motor.x2cd.json"])
+        kwargs = launcher.desktop.call_args.kwargs
+        assert kwargs["dashboard"] is True
+        assert kwargs["dashboard_file"] == "motor.x2cd.json"
+        cli.main(["-w", "--dashboard", "motor.x2cd.json"])
+        assert launcher.server.call_args.kwargs["dashboard_file"] == "motor.x2cd.json"
 
     def test_elf_port_and_session_forwarded(self, launcher, elf_file_path):
         """-e, -p and --session go to the app."""

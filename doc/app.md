@@ -76,8 +76,10 @@ Give it only to people you trust and allow access from other computers only in a
 
 ## Views
 
-- **Connect**: variable file (ELF/YML/PKL), serial (AUTO or a port), TCP/IP or CAN; target information;
-  sessions.
+- **Connect**: variable file (ELF/YML/PKL), serial (AUTO or a port), TCP/IP or CAN; **Remote** opens a pyX2Cscope
+  running on another computer (IP address and port, e.g. a Raspberry Pi started with `pyx2cscope -w --host 0.0.0.0`)
+  in its own window, after signing in with its password; target information;
+  **Program the target** (see below); sessions.
 - **Workbench**: watch list and scope on one screen with a draggable divider. The watch list is compact;
   **Details** shows raw value, unit, scaling and offset. The script bar chooses a script file, runs and
   stops it, and shows the exit code and the last output line (click it for the whole output). It runs
@@ -116,10 +118,34 @@ sun/moon button in the top bar switches between dark and light.
 On a phone (narrow screen) the navigation moves to the bottom, the panels are stacked (in the Scope view
 the plot comes first), the watch list is compact and the dashboard shows its tiles in one column.
 
+## Programming the target
+
+**Program the target** in the Connect view programs the firmware image (HEX file) into the device, so a
+rebuilt firmware can be flashed and watched in one place. pyX2Cscope runs one of these tools:
+
+- the **MPLAB CLI** (`npm install -g @mplab/cli`, command `mplab target program`); it can also list the
+  connected programmers (**Detect**);
+- **MPLAB IPE** (`ipecmd`, installed with MPLAB X), if the MPLAB CLI is not installed.
+
+**Settings > Programmer** chooses the tool and its path (automatic by default). The HEX file, the device
+(e.g. `dsPIC33CK256MP508`), the programmer (tool id such as `pkob4`, `pickit5`, `icd5`) and its serial
+number are stored in the session. Empty fields are taken from the firmware project of the variable file:
+`.vscode/<project>.mplab.json` (MPLAB extension for VS Code) or `nbproject/configurations.xml` (MPLAB X);
+the HEX file is the one next to the ELF file.
+
+**Power the target from the programmer** is only for boards without their own supply (starter kits and
+Curiosity boards power themselves). The MPLAB CLI powers the target at the device's default voltage; with
+MPLAB IPE a voltage between 1.8 V and 5.5 V can be entered (0 V: device default).
+
+Programming erases the device and asks for confirmation first. The connection is closed while the
+programmer runs (it resets the target), and opened again afterwards if it was open. For a recent session,
+**Program & connect** opens the session, programs its HEX file, connects and shows the Workbench. Only the
+computer that runs pyX2Cscope can program; signed-in computers and phones cannot.
+
 ## Sessions
 
 A session file (`*.x2cs.json`) keeps the variable file, the connection, the watch list, scope and stream
-settings, the dashboard and the script. Each file path is stored absolute and relative to the session
+settings, the dashboard, the script and the program settings. Each file path is stored absolute and relative to the session
 file, so a project folder that was moved or copied still opens. If the variable file is missing, the app
 shows the paths it tried and lets you locate the file.
 
@@ -137,14 +163,39 @@ scope and dashboard are kept.
 The dashboard is its own page on the same backend: a second window, a second monitor or a tablet next
 to the board shows only the controls, with the same connection.
 
-- **Edit** places tiles on a grid (drag to move, the corner to resize). **Run** fixes the layout and
-  is touch-friendly.
-- The session keeps the dashboard. In **Edit**, **Save** writes it to its own file (`*.x2cd.json`) and
-  **Open** loads a dashboard file (or the dashboard of a session file), for example one per test bench.
-  Opening disarms the dashboard.
-- The tile type follows the variable type: switch or LED (bool), buttons (enum), bits (bitfields),
-  value with slider (numbers), bar chart (arrays). Gauge, trend and label can be chosen per tile.
-  Every tile shows a short trend of the last values.
+- **Edit** opens the editor, **Run** fixes the layout and is touch-friendly. **Add** shows the widgets
+  by category:
+
+  | Category | Widgets |
+  |---|---|
+  | Values | **Variable**: the control follows the type: switch or LED (bool), buttons (enum), bits (bit fields), value with slider and input (numbers), bars (arrays); also "value only" or "value + trend". Short trend of the last values |
+  | Indicators | **Numeric display** (plain or 7-segment look), **Gauge** (270° arc or semicircle, ticks), **Bar** (horizontal or vertical, zero line), **LED / lamp** (on when not 0, above a threshold or when a bit is set; colours, text, blinking). Numeric, gauge and bar turn amber and red at the warning and critical limits (above and below) |
+  | Controls | **Knob** (drag, mouse wheel or arrow keys; writes when released), **Push button** (write a value, toggle between two values, or momentary: one value while pressed, another on release), **Script button** (runs a Python script like the Script view: Start only, or Start / Stop; shows the last output line and the exit code; needs Arm, one script at a time) |
+  | Plots | **Trend** (up to 8 variables over a time span), **X-Y plot** (two variables against each other with a fading trail, e.g. alpha/beta currents; optional equal scale) |
+  | Scope | **Scope plot** (the channels of the latest capture, all or a choice) and **Scope control** (Single, Run, Stop, trigger on/off, source, level, edge, sample factor). The channels are set in the Scope view |
+  | Data | **Data logger**: writes variables (or every dashboard variable) to a CSV file at a fixed sample period; new file per start, overwrite or append; comma, semicolon or tab; decimal point or comma for European Excel. Missed samples are skipped and counted, the file starts with a UTF-8 BOM. The logging runs in the backend |
+  | Layout | **Text**, **Group** (a frame with a title, behind other widgets), **SVG picture** (embedded in the dashboard; shown as an image, scripts in the SVG do not run) |
+
+  Every widget has a settings dialog (pencil): label, unit, limits, decimals, thresholds and colours
+  (accent, background, text, or the theme's default), a frameless option, and for writing widgets the
+  ramp rate and "ask before writing".
+- **Layout** (gear button): a 12-column **grid**, which adapts to the window and shows one column on
+  phones, or a **free canvas** in pixels with a snap grid, e.g. to place values on an SVG picture of the
+  board. The free canvas is scaled down to fit narrow windows. Switching converts the positions.
+  The same dialog sets how often the variables are read.
+- Editing: click to select, Ctrl+click to add, drag a frame on the background to select several. Drag to
+  move (all selected widgets together; Alt ignores the snap of the free canvas), the corner to resize.
+  The toolbar aligns (left, center, right, top, middle, bottom) to the widget clicked last, distributes
+  three or more, gives the same width or height, and brings to the front or back. Settings changed in the
+  dialog can be applied to all selected widgets of the same type. Keys: arrows move (Shift: one snap
+  step), Ctrl+arrows resize, Ctrl+Z / Ctrl+Y undo and redo, Ctrl+C / Ctrl+X / Ctrl+V / Ctrl+D copy, cut,
+  paste (also into another dashboard window), duplicate, Del deletes, Ctrl+A selects all, Esc clears.
+- The session keeps the dashboard. In **Edit**, **Save** writes it to its own file (`*.x2cd.json`) with
+  the layout, the scope settings (if a scope widget uses them) and the connection; **Open** loads a
+  dashboard file (or the dashboard of a session file), for example one per test bench. Opening disarms
+  the dashboard; if not connected, it connects with the connection of the file. Start a dashboard
+  directly with `pyx2cscope --dashboard motor.x2cd.json` (see {doc}`cli`). Without a connection the
+  dashboard shows a **Connect** button.
 - Safety, enforced by the backend:
   - writes are only accepted while the dashboard is **armed**;
   - each tile has a minimum and maximum; values outside are rejected;

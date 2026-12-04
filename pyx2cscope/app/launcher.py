@@ -1,6 +1,7 @@
 """Start the application: desktop window (pywebview) or server for browsers (uvicorn)."""
 
 import logging
+import os
 import socket
 import sys
 import threading
@@ -11,7 +12,13 @@ from typing import Any, Dict, List, Optional, Sequence
 from pyx2cscope.app import missing_packages
 
 DESKTOP_HOST = "127.0.0.1"
+# Fixed port of the desktop window: the browser storage (theme, view, layout) belongs to the origin, so a new
+# port on every start would forget it. A random port is used only if this one is taken (a second window).
+DESKTOP_PORT = 47811
+WEBVIEW_STORAGE = "webview"
 SERVER_START_TIMEOUT_S = 15.0
+REMOTE_PROBE_TIMEOUT_S = 3.0
+MAX_TCP_PORT = 65536
 WINDOW_SIZE = (1400, 900)
 DASHBOARD_WINDOW_SIZE = (1100, 800)
 MIN_WINDOW_SIZE = (900, 600)
@@ -41,17 +48,30 @@ class _ConnectionResetFilter(logging.Filter):
         return not isinstance(exc, ConnectionResetError)
 
 
-def _free_port(host: str) -> int:
-    with socket.socket() as s:
-        s.bind((host, 0))
-        return s.getsockname()[1]
+def _free_port(host: str, preferred: int = 0) -> int:
+    """Return ``preferred`` if it is free on ``host``, else a free port chosen by the system."""
+    for port in (preferred, 0) if preferred else (0,):
+        with socket.socket() as s:
+            try:
+                s.bind((host, port))
+            except OSError:
+                continue
+            return s.getsockname()[1]
+    raise OSError(f"no free port on {host}")
 
 
-def _startup_actions(core, elf: Optional[str], port: Optional[str], session: Optional[str]):
+def _startup_actions(core, elf: Optional[str], port: Optional[str], session: Optional[str],
+                     dashboard_file: Optional[str] = None):
     """Open the session or connect as given on the command line (errors are logged, the app still starts)."""
-    for path in (session, elf):
+    for path in (session, elf, dashboard_file):
         if path:
             core.files.share_folder_of(path)
+    if dashboard_file:
+        try:
+            # -e/--session decide the connection; otherwise the dashboard file's connection is used
+            core.open_dashboard(dashboard_file, connect=not (session or elf), use_connection=not (session or elf))
+        except Exception:  # noqa: BLE001 - shown in the GUI as an empty dashboard
+            logging.exception("could not open the dashboard file %s", dashboard_file)
     try:
         if session:
             core.open_session(session, connect=True)
@@ -97,7 +117,7 @@ def _print_external(remote):
 
 def run_server(host: str = "localhost", port: int = 5000, roots: Optional[Sequence[str]] = None,
                elf: Optional[str] = None, serial_port: Optional[str] = None, session: Optional[str] = None,
-               open_browser: bool = False, dashboard: bool = False):
+               open_browser: bool = False, dashboard: bool = False, dashboard_file: Optional[str] = None):
     """Serve the application to browsers until Ctrl+C.
 
     Args:
@@ -109,6 +129,7 @@ def run_server(host: str = "localhost", port: int = 5000, roots: Optional[Sequen
         session: Session file to open (and connect) at start.
         open_browser: Open the default browser.
         dashboard: Open the dashboard instead of the main page in the browser.
+        dashboard_file: Dashboard file to load at start (connects with its connection without elf/session).
     """
     require(desktop=False)
     import uvicorn
@@ -118,8 +139,9 @@ def run_server(host: str = "localhost", port: int = 5000, roots: Optional[Sequen
 
     core = _make_core(False, roots)
     remote = _remote(host, port)
-    app = create_app(core, restore_last=not session and not elf, remote=remote)
-    _startup_actions(core, elf, serial_port, session)
+    # the last session is restored when the server starts, after the startup actions: not with a dashboard file
+    app = create_app(core, restore_last=not (session or elf or dashboard_file), remote=remote)
+    _startup_actions(core, elf, serial_port, session, dashboard_file)
     local = host if host_is_loopback(host) else "localhost"
     url = f"http://{local}:{port}{'/dashboard' if dashboard else '/'}"
     print(f"pyX2Cscope app: {url}  (API documentation: http://{local}:{port}/docs)")
@@ -182,7 +204,7 @@ def _native_dialog(window_ref: List[Any]):
 
 
 def run_desktop(elf: Optional[str] = None, serial_port: Optional[str] = None, session: Optional[str] = None,
-                dashboard: bool = False, debug: bool = False):
+                dashboard: bool = False, debug: bool = False, dashboard_file: Optional[str] = None):
     """Open the desktop window; the backend runs on a local port until the window closes.
 
     Args:
@@ -191,6 +213,7 @@ def run_desktop(elf: Optional[str] = None, serial_port: Optional[str] = None, se
         session: Session file to open (and connect) at start.
         dashboard: Open only the dashboard window.
         debug: Enable the web inspector of the window.
+        dashboard_file: Dashboard file to load at start (connects with its connection without elf/session).
     """
     require(desktop=True)
     import uvicorn
@@ -200,7 +223,7 @@ def run_desktop(elf: Optional[str] = None, serial_port: Optional[str] = None, se
 
     logging.getLogger("asyncio").addFilter(_ConnectionResetFilter())
     core = _make_core(True, None)
-    port = _free_port(DESKTOP_HOST)
+    port = _free_port(DESKTOP_HOST, DESKTOP_PORT)
     remote = _remote(DESKTOP_HOST, port)
     app = create_app(core, restore_last=not session and not elf, remote=remote)
     server = uvicorn.Server(uvicorn.Config(app, host=DESKTOP_HOST, port=port, log_level="warning"))
@@ -211,7 +234,7 @@ def run_desktop(elf: Optional[str] = None, serial_port: Optional[str] = None, se
         time.sleep(0.05)
     if not server.started:
         raise SystemExit("pyX2Cscope: the backend did not start")
-    _startup_actions(core, elf, serial_port, session)
+    _startup_actions(core, elf, serial_port, session, dashboard_file)
 
     base = f"http://{DESKTOP_HOST}:{port}"
     window_ref: List[Any] = []
@@ -223,8 +246,12 @@ def run_desktop(elf: Optional[str] = None, serial_port: Optional[str] = None, se
                                        min_size=MIN_WINDOW_SIZE, js_api=_WindowApi(base))
     window_ref.append(window)
     core.files.dialog = _native_dialog(window_ref)
+    from pyx2cscope.app.sessions import config_dir
+
+    storage = os.path.join(config_dir(), WEBVIEW_STORAGE)
     try:
-        webview.start(debug=debug)
+        # not private: keep the browser storage of the window (theme, last view, layout) between starts
+        webview.start(debug=debug, private_mode=False, storage_path=storage)
     finally:
         server.should_exit = True
         thread.join(timeout=10)
@@ -243,3 +270,42 @@ class _WindowApi:
         webview.create_window("pyX2Cscope Dashboard", f"{self._base}/dashboard", width=DASHBOARD_WINDOW_SIZE[0],
                               height=DASHBOARD_WINDOW_SIZE[1], min_size=MIN_WINDOW_SIZE)
         return True
+
+    def open_remote(self, host: str, port: int):
+        """Open the pyX2Cscope running on another computer in a new window.
+
+        Args:
+            host: IP address or host name of that computer.
+            port: Its port (5000 by default, as in ``pyx2cscope -w``).
+
+        Returns:
+            dict: ``{"ok": True, "url": ...}`` or ``{"ok": False, "error": ...}`` if it does not answer.
+        """
+        import urllib.error
+        import urllib.request
+
+        import webview
+
+        host = str(host or "").strip()
+        try:
+            port = int(port)
+        except (TypeError, ValueError):
+            return {"ok": False, "error": "invalid port"}
+        if not host or any(c in host for c in "/?#@ ") or not 0 < port < MAX_TCP_PORT:
+            return {"ok": False, "error": "enter an IP address or host name and a port"}
+        base = f"http://[{host}]:{port}" if ":" in host else f"http://{host}:{port}"
+        try:
+            urllib.request.urlopen(f"{base}/api/info", timeout=REMOTE_PROBE_TIMEOUT_S).close()
+        except urllib.error.HTTPError:
+            pass                      # it answers (e.g. 401 before signing in)
+        except (OSError, ValueError) as e:
+            return {"ok": False, "error": f"{host}:{port} does not answer ({getattr(e, 'reason', e)})"}
+        webview.create_window(f"pyX2Cscope – {host}:{port}", f"{base}/", width=WINDOW_SIZE[0], height=WINDOW_SIZE[1],
+                              min_size=MIN_WINDOW_SIZE)
+        return {"ok": True, "url": f"{base}/"}
+
+    def open_url(self, url: str):
+        """Open a web page (documentation, GitHub) in the system browser; only http(s) addresses."""
+        if not isinstance(url, str) or not url.lower().startswith(("https://", "http://")):
+            return False
+        return webbrowser.open(url)

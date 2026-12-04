@@ -7,6 +7,7 @@
   import VariablePicker from "./components/VariablePicker.svelte";
   import { api, errorText } from "./lib/api";
   import { basename, dirname, pickFile } from "./lib/files.svelte";
+  import { DOCS_URL, newIssueUrl, openExternal, REPO_URL } from "./lib/links";
   import { app, applyTheme, startApp, theme, toast } from "./lib/state.svelte";
   import ConnectView from "./views/ConnectView.svelte";
   import ScopeView from "./views/ScopeView.svelte";
@@ -79,7 +80,7 @@
   const commands = $derived.by<Command[]>(() => {
     const connected = !!app.status?.connected;
     const scopeRunning = !!app.scope && app.scope.state !== "idle";
-    const scriptPath = app.script?.path || app.script?.session_script || "";
+    const scriptPath = (app.script?.running ? app.script.path : app.script?.session_script) || "";
     return [
       ...views.map((v) => ({ id: `view:${v.id}`, title: `Go to ${v.label}`, group: "View" as const, icon: v.icon,
         keywords: `${v.id} view open show alt+${v.key}`, run: () => (view = v.id) })),
@@ -111,6 +112,12 @@
         run: openDashboard },
       { id: "docs", title: "API documentation (/docs)", group: "Help", icon: "external", keywords: "api rest openapi docs",
         run: () => window.open("/docs", "_blank") },
+      { id: "help-docs", title: "pyX2Cscope documentation", group: "Help", icon: "file", keywords: "help manual docs documentation",
+        run: () => openExternal(DOCS_URL) },
+      { id: "help-repo", title: "pyX2Cscope on GitHub", group: "Help", icon: "code", keywords: "github source repository",
+        run: () => openExternal(REPO_URL) },
+      { id: "help-issue", title: "Report an issue / request a feature", group: "Help", icon: "alert",
+        keywords: "bug issue problem feature missing feedback github", run: () => openExternal(newIssueUrl()) },
     ];
   });
 
@@ -205,7 +212,7 @@
     </header>
 
     <section class="views">
-      <div class="view" class:hidden={view !== "connect"}><ConnectView /></div>
+      <div class="view" class:hidden={view !== "connect"}><ConnectView onsessionconnected={() => (view = "workbench")} /></div>
       <div class="view" class:hidden={view !== "workbench"}><WorkbenchView visible={view === "workbench"} onedit={() => (view = "script")} /></div>
       <div class="view" class:hidden={view !== "watch"}><WatchView compact={app.narrow} /></div>
       <div class="view" class:hidden={view !== "scope"}><ScopeView visible={view === "scope"} /></div>

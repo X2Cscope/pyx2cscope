@@ -3,7 +3,7 @@
 import { api } from "./api";
 import { EventSocket } from "./events";
 import type {
-  AppInfo, DashboardState, RemoteStatus, ScopeCapture, ScopeState, ScriptState, SessionInfo, Settings, Status, StreamState,
+  AppInfo, DashboardState, ProgramInfo, RemoteStatus, ScopeCapture, ScopeState, ScriptState, SessionInfo, Settings, Status, StreamState,
   WatchItem, WatchRow,
 } from "./types";
 
@@ -29,6 +29,8 @@ export const app = $state({
   dashboardValues: {} as Record<string, any>,
   session: null as SessionInfo | null,
   remote: null as RemoteStatus | null,
+  program: null as ProgramInfo | null,
+  programOutput: "",
   toasts: [] as Toast[],
   narrow: false,           // phone-sized screen
 });
@@ -106,6 +108,15 @@ function handle(topic: string, data: any) {
       break;
     case "remote":
       app.remote = data;
+      break;
+    case "program_info":
+      app.program = data;
+      break;
+    case "program_state":
+      if (app.program) app.program.state = data;
+      break;
+    case "program_output":
+      app.programOutput = ((data.replace ? "" : app.programOutput) + data.text).slice(-MAX_SCRIPT_OUTPUT);
       break;
     case "error":
       toast(`${data.source}: ${data.message}`, "error");

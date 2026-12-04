@@ -22,7 +22,7 @@
 
   let {
     series, data, xRange = null, yRange = null, legend = true, xLabel = "time", syncKey = "", cursor = true,
-    onready, onselect, compact = false,
+    onready, onselect, ontoggle, compact = false,
   }: {
     series: SeriesSpec[];
     data: uPlot.AlignedData;
@@ -34,6 +34,8 @@
     cursor?: boolean;
     onready?: (u: uPlot) => void;
     onselect?: (min: number, max: number) => void;
+    /** A series was shown or hidden with a click in the legend (index into `series`). */
+    ontoggle?: (index: number, show: boolean) => void;
     compact?: boolean;
   } = $props();
 
@@ -41,6 +43,9 @@
   let plot: uPlot | null = null;
   let observer: ResizeObserver | null = null;
   let specKey = "";
+  // `show` of each series as last given by the parent: a legend click is only overridden when the parent changes it
+  let appliedShow: boolean[] = [];
+  let applying = false;
 
   function css(name: string) {
     return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -81,6 +86,12 @@
           points: { show: false }, value: (_u: uPlot, v: number | null) => (v == null ? "–" : String(+v.toPrecision(6))) })),
       ],
       hooks: {
+        setSeries: [
+          (u, index, opts) => {
+            if (applying || index == null || index < 1 || opts?.show === undefined) return;
+            ontoggle?.(index - 1, u.series[index].show ?? true);
+          },
+        ],
         setSelect: [
           (u) => {
             if (!onselect || u.select.width < 3) return;
@@ -105,6 +116,7 @@
     const { width, height } = size();
     plot = new uPlot(options(width, height), data, container);
     specKey = JSON.stringify(series.map((s) => [s.label, s.color])) + String(legend);
+    appliedShow = series.map((s) => s.show ?? true);
     onready?.(plot);
     const fixed = size();
     if (fixed.height !== height) plot.setSize(fixed);
@@ -134,7 +146,13 @@
     if (!plot) return;
     series.forEach((s, i) => {
       const shown = s.show ?? true;
-      if (plot && plot.series[i + 1] && plot.series[i + 1].show !== shown) plot.setSeries(i + 1, { show: shown });
+      if (appliedShow[i] === shown) return;   // unchanged by the parent: keep a legend click
+      appliedShow[i] = shown;
+      if (plot && plot.series[i + 1] && plot.series[i + 1].show !== shown) {
+        applying = true;
+        plot.setSeries(i + 1, { show: shown });
+        applying = false;
+      }
     });
   });
 
@@ -171,5 +189,19 @@
 
   .plot :global(.u-legend th) {
     font-weight: 500;
+    white-space: nowrap;
+  }
+
+  /* fixed width: values changing under the cursor must not rewrap the legend and resize the plot */
+  .plot :global(.u-legend .u-value) {
+    display: inline-block;
+    min-width: 11ch;
+    text-align: left;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .plot :global(.u-legend .u-series > *) {
+    cursor: pointer;
   }
 </style>
