@@ -1,0 +1,8 @@
+# The frontend sources and its build output keep LF on every system: the build of the sources must give the
+# committed pyx2cscope/app/static byte for byte (checked by the frontend job in CI on Linux), and Git's
+# core.autocrlf on Windows would otherwise turn the HTML templates into CRLF before the build.
+frontend/** text=auto eol=lf
+pyx2cscope/app/static/** -text
+pyx2cscope/app/static/*.html text eol=lf
+pyx2cscope/app/static/assets/*.js text eol=lf
+pyx2cscope/app/static/assets/*.css text eol=lf
