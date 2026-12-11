@@ -39,6 +39,20 @@ class TestPyX2CScope:
         os.path.dirname(data.__file__), "dsPIC33ak128mc106_foc.elf"
     )
 
+    def test_device_info_dates(self, mocker):
+        """date/time are the firmware build (app date), monitor_date/monitor_time the X2Cscope library build."""
+        fake_serial(mocker, 32)
+        x2c_scope = X2CScope(port="COM0")
+        lnet_info = x2c_scope.variable_factory.device_info
+        info = x2c_scope.get_device_info()
+        assert info["date"] == lnet_info.app_date == "Mar 32019"
+        assert info["time"] == lnet_info.app_time == "1220"
+        assert info["monitor_date"] == lnet_info.monitor_date
+        assert info["monitor_time"] == lnet_info.monitor_time
+        assert info["monitor_version"] == lnet_info.monitor_version
+        assert info["uc_width"] == "32-bit"
+        x2c_scope.disconnect()
+
     def test_missing_elf_file_16(self, mocker):
         """Check if the corresponding exception is raised in case of wrong 16 bit elf path."""
         fake_serial(mocker, 16)

@@ -1,0 +1,29 @@
+{
+    "scope_view": [
+        {"variable": "motorSpeedRPM", "sfr": false, "trigger": false, "enable": true, "color": "#FF0000",
+         "gain": "1.0", "offset": "0.0"},
+        {"variable": "SpeedReference", "sfr": false, "trigger": true, "enable": true, "color": "#000000",
+         "gain": "1.0", "offset": "0.0"}
+    ],
+    "watch_view": [
+        {"variable": "SpeedReference", "type": "uint32", "sfr": false, "live": true, "value": 327.0,
+         "scaling": 1.0, "offset": 0.0, "unit": "RPM"},
+        {"variable": "motorSpeedRPM", "type": "uint32", "sfr": false, "live": true, "value": 324.0,
+         "scaling": 1.0, "offset": 0.0, "unit": "RPM"},
+        {"variable": "ClosedLoopEnable", "type": "uint8", "sfr": false, "live": false, "value": 1.0,
+         "scaling": 1.0, "offset": 0.0, "unit": ""},
+        {"variable": "RelayTuningEnable", "type": "uint8", "sfr": false, "live": false, "value": 0.0,
+         "scaling": 1.0, "offset": 0.0, "unit": ""},
+        {"variable": "pid_speed.Kp", "type": "float", "sfr": false, "live": false, "value": 4.0,
+         "scaling": 2.0, "offset": 100.0, "unit": ""},
+        {"variable": "pid_speed.Ki", "type": "float", "sfr": false, "live": false, "value": 0.0020000000949949026,
+         "scaling": 1.0, "offset": 0.0, "unit": ""},
+        {"variable": "pid_speed.Kd", "type": "float", "sfr": false, "live": false, "value": 0.0,
+         "scaling": 1.0, "offset": 0.0, "unit": ""},
+        {"variable": "CurrentPWMDutyCycle", "type": "uint32", "sfr": false, "live": true, "value": 4229.0,
+         "scaling": 1.0, "offset": 0.0, "unit": ""}
+    ],
+    "view_mode": "Both",
+    "sample_control": {"triggerAction": "off", "sampleTime": 30, "sampleFreq": 20.0},
+    "trigger_control": {"trigger_mode": 1, "trigger_edge": 1, "trigger_level": 600.0, "trigger_delay": 50}
+}

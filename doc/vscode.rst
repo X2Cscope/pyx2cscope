@@ -34,7 +34,7 @@ The options ``-p``, ``-w``, ``-wp`` and ``--host`` given together with
 
 .. code-block:: console
 
-   pyX2Cscope.exe --vscode-task path\to\my_project -w        # Web GUI
+   pyX2Cscope.exe --vscode-task path\to\my_project -w        # app in the browser
    pyX2Cscope.exe --vscode-task path\to\my_project -p COM3   # fixed serial port
 
 Other tasks in ``tasks.json`` are kept, and a task with the same label is
@@ -110,8 +110,8 @@ machine, and update the ``-e`` path to match your project's output ELF.
 For multi-folder workspaces, replace ``MY_Project1`` with the folder name
 as it appears in your ``.code-workspace`` file.
 
-To launch the Web GUI instead of the Qt GUI, add ``"-w"`` to the ``args``
-list:
+To serve the app to browsers instead of opening its window, add ``"-w"`` to
+the ``args`` list:
 
 .. code-block:: json
 

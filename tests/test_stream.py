@@ -17,6 +17,8 @@ from mchplnet.services.frame_stream_control import (
     FLAG_HOST_LOST,
     FLAG_LOST,
     FLAG_STOPPED,
+    RING_WHOLE_ARRAY,
+    TIMESTAMP_WRAP,
     StreamStatus,
 )
 from pyx2cscope import stream as stream_module
@@ -24,10 +26,8 @@ from pyx2cscope.stream import (
     STOP_REASON_CONFIG,
     STOP_REASON_HOST,
     STOP_REASON_HOST_LOST,
-    TICK_WRAP,
     ScopeStream,
     StreamChannel,
-    default_ring_samples,
 )
 from pyx2cscope.x2cscope import X2CScope
 from tests import data
@@ -75,9 +75,11 @@ class FakeLNet:
         with self.lock:
             self.frames.append(raw)
 
-    def start_stream(self, channels, prescaler, ring, auto, keep_alive):
-        """Start: remember the arguments."""
-        self.calls.append(("start", channels, prescaler, ring, auto, keep_alive))
+    def start_stream(self, prescaler, ring, auto, keep_alive, scope_setup=None):
+        """Start: remember the arguments (the channels are those of scope_setup)."""
+        channels = [(c.source_location, c.data_type_size) for c in scope_setup.channels.values()] if scope_setup else []
+        state = scope_setup.scope_state if scope_setup else None
+        self.calls.append(("start", channels, prescaler, ring, auto, keep_alive, state))
         self.status = replace(self.status, running=True, channel_count=len(channels), prescaler=prescaler,
                               ring_samples=ring, keep_alive=keep_alive)
         return self.status
@@ -163,10 +165,10 @@ def test_tick_wrap():
     """The 32-bit device tick is unwrapped, also when a frame crosses the wrap."""
     lnet = FakeLNet()
     s = started(lnet)
-    lnet.push(build_stream_frame(TICK_WRAP - 2, [(1, 0), (2, 0), (3, 0)]))
+    lnet.push(build_stream_frame(TIMESTAMP_WRAP - 2, [(1, 0), (2, 0), (3, 0)]))
     lnet.push(build_stream_frame(1, [(4, 0)]))
     assert wait_for(lambda: s.total_samples == FOUR)
-    assert s.get_data().ticks == [TICK_WRAP - 2, TICK_WRAP - 1, TICK_WRAP, TICK_WRAP + 1]
+    assert s.get_data().ticks == [TIMESTAMP_WRAP - 2, TIMESTAMP_WRAP - 1, TIMESTAMP_WRAP, TIMESTAMP_WRAP + 1]
     s.stop()
 
 
@@ -174,11 +176,11 @@ def test_tick_wrap_between_frames():
     """A frame that ends just before the wrap, the next one starts after it."""
     lnet = FakeLNet()
     s = started(lnet)
-    lnet.push(build_stream_frame(TICK_WRAP - 2, [(1, 0), (2, 0)]))
+    lnet.push(build_stream_frame(TIMESTAMP_WRAP - 2, [(1, 0), (2, 0)]))
     lnet.push(build_stream_frame(0, [(3, 0)]))
     lnet.push(build_stream_frame(1, [(4, 0)]))
     assert wait_for(lambda: s.total_samples == FOUR)
-    assert s.get_data().ticks == [TICK_WRAP - 2, TICK_WRAP - 1, TICK_WRAP, TICK_WRAP + 1]
+    assert s.get_data().ticks == [TIMESTAMP_WRAP - 2, TIMESTAMP_WRAP - 1, TIMESTAMP_WRAP, TIMESTAMP_WRAP + 1]
     s.stop()
 
 
@@ -266,13 +268,6 @@ def test_reader_error_ends_stream():
     s.stop()
 
 
-def test_default_ring_samples():
-    """Two full frames, at least 8 samples, at most a quarter of the scope buffer."""
-    assert default_ring_samples(10, 5000) == 2 * (244 // 10)
-    assert default_ring_samples(100, 1000) == 2  # noqa: PLR2004
-    assert default_ring_samples(1, 100000) == 2 * 244
-
-
 # ------------------------------------------------------------------ X2CScope level
 
 
@@ -285,33 +280,51 @@ def scope(mocker):
     return x2c
 
 
-def test_start_stream_sends_variables(scope, mocker):
-    """The stream channels are the given variables (address, size), independent of the scope channels."""
+def _patch_lnet(scope, mocker, fake):
+    for name in ("start_stream", "stop_stream", "poll_stream", "get_stream_frames"):
+        mocker.patch.object(scope.lnet, name, side_effect=getattr(fake, name))
+
+
+def test_start_stream_sends_variables_as_scope_channels(scope, mocker):
+    """The stream variables become the device's scope channels (state idle); the whole buffer is the ring."""
     names = [n for n in scope.list_variables() if scope.get_variable(n) and "[" not in n][:3]
     variables = [scope.get_variable(n) for n in names]
-    scope.add_scope_channel(variables[1])            # a scope channel the stream does not use
+    scope.add_scope_channel(variables[1])            # a capture channel, kept for the next capture
     save = mocker.patch.object(scope.lnet, "save_parameter")
     fake = FakeLNet()
     fake.status = replace(fake.status, sample_size=variables[0].get_width() + variables[2].get_width())
-    mocker.patch.object(scope.lnet, "start_stream", side_effect=fake.start_stream)
-    mocker.patch.object(scope.lnet, "stop_stream", side_effect=fake.stop_stream)
-    mocker.patch.object(scope.lnet, "poll_stream", side_effect=fake.poll_stream)
-    mocker.patch.object(scope.lnet, "get_stream_frames", side_effect=fake.get_stream_frames)
-    stream = scope.start_stream([variables[0], variables[2]], stream_sample_time=5, ring_samples=20)
+    _patch_lnet(scope, mocker, fake)
+    stream = scope.start_stream([variables[0], variables[2]], stream_sample_time=5)
     expected = [(v.info.address, v.get_width()) for v in (variables[0], variables[2])]
-    assert fake.calls[0][:4] == ("start", expected, 4, 20)
-    save.assert_not_called()                          # the scope configuration is not touched
-    assert list(scope.get_scope_channel_list()) == [names[1]]
+    assert fake.calls[0][:4] == ("start", expected, 4, RING_WHOLE_ARRAY)
+    assert fake.calls[0][6] == 0, "saved with scope state idle"
+    save.assert_not_called()
+    assert list(scope.get_scope_channel_list()) == [names[1]], "the capture channels are kept"
     assert [c.name for c in stream.channels] == [names[0], names[2]]
     assert scope.is_streaming()
+    with pytest.raises(RuntimeError, match="streaming"):
+        scope.request_scope_data()                    # capture and stream are exclusive
     scope.stop_stream()
     assert not scope.is_streaming()
+    scope.request_scope_data()
+    save.assert_called_once()
+
+
+def test_start_stream_ring_size(scope, mocker):
+    """An explicit ring size is passed on."""
+    variable = scope.get_variable(next(n for n in scope.list_variables() if "[" not in n))
+    fake = FakeLNet()
+    fake.status = replace(fake.status, sample_size=variable.get_width())
+    _patch_lnet(scope, mocker, fake)
+    scope.start_stream([variable], ring_samples=20)
+    assert fake.calls[0][3] == 20  # noqa: PLR2004
+    scope.stop_stream()
 
 
 def test_start_stream_errors(scope):
     """Unsupported firmware, no variables, too many and None are rejected."""
     variable = scope.get_variable(next(n for n in scope.list_variables() if "[" not in n))
-    for bad in ([], [variable] * 9, [None]):
+    for bad in ([], [variable] * 9, [None], [variable, variable]):
         with pytest.raises(ValueError):
             scope.start_stream(bad)
     scope.lnet.scope_data = replace(scope.lnet.scope_data, scope_version=0x82)
@@ -322,3 +335,85 @@ def test_start_stream_errors(scope):
 def test_get_stream_data_without_stream(scope):
     """get_stream_data() before start_stream() returns an empty chunk."""
     assert len(scope.get_stream_data()) == 0 and not scope.is_streaming()
+
+
+# ------------------------------------------------------------------ host-side automatic sample factor
+
+
+class _AutoLNet(FakeLNet):
+    """Records set_stream_prescaler; the 'device' applies it in the next frame."""
+
+    def set_stream_prescaler(self, prescaler):
+        """Remember the new prescaler."""
+        self.calls.append(("prescaler", prescaler))
+        self.status = replace(self.status, prescaler=prescaler)
+        return self.status
+
+
+def _auto_stream(start_prescaler=0):
+    lnet = _AutoLNet()
+    s = ScopeStream(lnet, CHANNELS)
+    s.prescaler = start_prescaler
+    s.auto = True
+    s.min_prescaler = start_prescaler
+    s._restart_window(0.0)
+    s._lossless_since = 0.0
+    return lnet, s
+
+
+def _window(s, now, received, lost, prescaler):
+    """One evaluation window: the device delivered `received` and lost `lost` samples at `prescaler`."""
+    s.prescaler = prescaler
+    s._win = [received, lost]
+    s._adjust(now)
+
+
+LINK_LIMIT_FACTOR = 21          # the link carries every 21st sample, as on the UART board
+DUE = 1000                      # samples due per window at factor 1
+
+
+def test_auto_jumps_to_the_link_limit():
+    """Losses while frames keep arriving: one step to what the link needs plus the margin."""
+    lnet, s = _auto_stream()
+    _window(s, 1.1, DUE // LINK_LIMIT_FACTOR, DUE - DUE // LINK_LIMIT_FACTOR, 0)
+    prescaler = lnet.calls[-1][1]
+    factor = prescaler + 1
+    assert LINK_LIMIT_FACTOR <= factor <= LINK_LIMIT_FACTOR * stream_module.AUTO_MARGIN + 1
+    assert len([c for c in lnet.calls if c[0] == "prescaler"]) == 1
+
+
+def test_auto_ignores_a_stall():
+    """A window with a pause of the link (no frames) does not raise the factor."""
+    lnet, s = _auto_stream()
+    s._win_stall = True
+    _window(s, 1.1, 10, 900, 0)
+    assert not [c for c in lnet.calls if c[0] == "prescaler"]
+
+
+def test_auto_waits_for_the_change_then_lowers_after_a_lossless_period():
+    """The next decision waits until the frames show the new factor; lossless for long: back to the need."""
+    lnet, s = _auto_stream()
+    _window(s, 1.1, DUE // LINK_LIMIT_FACTOR, DUE - DUE // LINK_LIMIT_FACTOR, 0)
+    raised = lnet.calls[-1][1]
+    _window(s, 2.2, 50, 0, 0)                      # frames still at the old factor: no decision
+    assert lnet.calls[-1] == ("prescaler", raised)
+    s._need = 5.0                                  # the link improved (e.g. other traffic stopped)
+    now = 3.0
+    _window(s, now, 50, 0, raised)                 # the device applied the change
+    for _ in range(int(stream_module.AUTO_DECREASE_S) + 3):
+        now += stream_module.AUTO_WINDOW_S + 0.01
+        _window(s, now, 50, 0, raised)
+    assert lnet.calls[-1][1] < raised
+
+
+def test_auto_small_losses_and_start_value():
+    """Losses below the limit change nothing; the factor never goes below the start value."""
+    lnet, s = _auto_stream(start_prescaler=9)
+    _window(s, 1.1, 1000, 2, 9)
+    assert not [c for c in lnet.calls if c[0] == "prescaler"]
+    s._need = 1.0
+    now = 1.1
+    for _ in range(int(stream_module.AUTO_DECREASE_S) + 3):
+        now += stream_module.AUTO_WINDOW_S + 0.01
+        _window(s, now, 100, 0, 9)
+    assert not [c for c in lnet.calls if c[0] == "prescaler"]

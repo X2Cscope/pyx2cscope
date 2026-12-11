@@ -6,6 +6,7 @@ file. The tests are skipped when the variable is not set or the binaries cannot 
 """
 
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -36,11 +37,21 @@ WRITABLE_TEST = 1234
 BITFIELD_TEST = 5
 TRIGGER_DELAY = 50
 TRIGGER_MARGIN = 5
+FIRST_STREAMING_LIBRARY = (3, 3)   # X2Cscope library version with scope streaming
 
 pytestmark = pytest.mark.skipif(
     not SIM_BINARIES or not sys.platform.startswith("linux"),
     reason="set X2CSCOPE_SIM_DIR to the simulated devices (tests/firmware_sim/build_all.sh), Linux only",
 )
+
+
+def _library_streams(sim_name: str) -> bool:
+    """True if the library of the simulated device has scope streaming (v3.3 and later, or a branch).
+
+    The name comes from the library ref in build_all.sh: ``sim_v3.2``, ``sim_v3.3-rc1``, ``sim_develop``.
+    """
+    match = re.match(r"sim_v(\d+)\.(\d+)", sim_name)
+    return match is None or (int(match.group(1)), int(match.group(2))) >= FIRST_STREAMING_LIBRARY
 
 
 def _free_port() -> int:
@@ -164,7 +175,7 @@ def test_triggered_capture(sim):
 def test_streaming(sim):
     """Streaming is used only with a streaming library, and then delivers every sample."""
     name, scope = sim
-    assert scope.supports_streaming() == ("streaming" in name)
+    assert scope.supports_streaming() == _library_streams(name)
     if not scope.supports_streaming():
         return
     scope.start_stream([_var(scope, "simCounter16")], update_frequency_hz=SIM_UPDATE_HZ)

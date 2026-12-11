@@ -536,10 +536,16 @@ found on the API documentation.
 Scope Streaming
 ^^^^^^^^^^^^^^^
 
-With firmware that calls ``X2Cscope_EnableStreaming()`` (X2Cscope library with scope streaming), the
+With firmware built with scope streaming (``X2CSCOPE_STREAMING 1`` in ``X2Cscope.c`` of the X2Cscope library), the
 variables can be sampled continuously, without a capture length. The device pushes the samples;
 a background thread receives them, and ``get_stream_data()`` returns the samples received since the last
 call. Check support with ``x2c_scope.supports_streaming()``.
+
+.. note::
+
+   The streaming API (``start_stream()``, ``get_stream_data()``, ``StreamData``) is provisional: it may
+   still change in a minor release while the firmware support is a release candidate (X2Cscope library
+   ``v3.3-rc1``). The rest of the scripting API follows semantic versioning.
 
 .. code-block:: python
 
@@ -551,8 +557,10 @@ call. Check support with ``x2c_scope.supports_streaming()``.
         process(data.time, data.channels["motor.idqCmd.q"])
     x2c_scope.stop_stream()
 
-``start_stream()`` streams the given variables (1 to 8). They are independent of the scope channels.
-Its other arguments:
+``start_stream()`` streams the given variables (1 to 8). The scope **either captures or streams**: the
+device streams its scope channels, so ``start_stream()`` sends the variables as the device's scope
+channels and stops a running capture. The channels set with ``add_scope_channel()`` stay configured in
+pyX2Cscope for the next capture. Its other arguments:
 
 * ``stream_sample_time``: stream every n-th call of ``X2Cscope_Update()`` (1 = every call). It is
   independent of ``set_sample_time()``, which only applies to triggered captures.
@@ -562,8 +570,8 @@ Its other arguments:
   are lost.
 * ``keep_alive_s`` (default 2 s): the device stops streaming if the host is silent this long, e.g. after
   the script crashed. The background thread keeps the stream alive.
-* ``ring_samples``: size of the stream buffer on the device. The default fits two stream frames and takes
-  at most a quarter of the scope buffer; the rest stays available for triggered captures.
+* ``ring_samples``: size of the stream buffer on the device in samples. The default is the whole scope
+  buffer (no capture runs while streaming), which bridges pauses of the link without losing samples.
 
 ``get_stream_data()`` returns a ``StreamData``:
 
@@ -574,10 +582,8 @@ Its other arguments:
 * ``stopped`` and ``stop_reason``: the stream ended (stopped by the host, or the keep-alive timed out /
   the connection was lost).
 
-Triggered captures with any scope channels (``add_scope_channel()``, ``request_scope_data()``) work while
-a stream is running; they use the part of the scope buffer the stream does not use. A stream can only be
-started while no triggered capture is running (device error ``0x24``). Reading and writing variables
-works as usual. How many samples per second arrive depends on the link: on a 10BASE-T1S connection (TCP/IP), 3
+While a stream runs, ``request_scope_data()`` raises ``RuntimeError``: call ``stop_stream()`` first, then
+capture as usual. Reading and writing variables works as usual while streaming. How many samples per second arrive depends on the link: on a 10BASE-T1S connection (TCP/IP), 3
 channels were streamed at the full 20 kHz update rate with 99 % of the samples; a UART link carries much
 less (see the ring-size table in the firmware library's ``doc/scope_streaming.md``).
 

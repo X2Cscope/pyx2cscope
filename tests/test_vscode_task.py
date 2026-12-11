@@ -211,9 +211,9 @@ class TestVSCodeTaskCLI:
 
     @pytest.fixture(autouse=True)
     def _no_gui(self, mocker):
-        """Fail if a GUI would be started."""
-        self.execute_qt = mocker.patch("pyx2cscope.gui.execute_qt")
-        self.execute_web = mocker.patch("pyx2cscope.gui.execute_web")
+        """Record whether the app would be started."""
+        self.execute_qt = mocker.patch("pyx2cscope.app.launcher.run_desktop")
+        self.execute_web = mocker.patch("pyx2cscope.app.launcher.run_server")
 
     def test_help_lists_option(self):
         """Test --vscode-task is listed in the help."""

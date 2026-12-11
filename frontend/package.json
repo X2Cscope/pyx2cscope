@@ -1,0 +1,26 @@
+{
+  "name": "pyx2cscope-app",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Frontend of the pyX2Cscope application (issue #165). The build goes to pyx2cscope/app/static.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "qrcode-generator": "^2.0.4",
+    "uplot": "^1.6.32"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.3.2",
+    "@tsconfig/svelte": "^5.0.9",
+    "svelte": "^5.60.0",
+    "svelte-check": "^4.7.9",
+    "typescript": "^5.8.3",
+    "vite": "^8.4.1",
+    "vitest": "^4.0.0"
+  }
+}

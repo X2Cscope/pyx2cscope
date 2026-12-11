@@ -1,158 +1,163 @@
-"""Build script for pyX2Cscope.
+"""Build the standalone Windows executable of pyX2Cscope and the zip attached to a GitHub release.
 
-This script automates the build process for pyX2Cscope, including downloading
-the wheel from PyPI, building the executable, and creating a distribution package.
+Used locally and by the release workflow (``.github/workflows/buildexe.yml``), so both build the same way:
+
+1. PyInstaller builds ``dist/pyX2Cscope`` with ``pyx2cscope_win.spec``.
+2. Smoke test: the executable prints its version, and ``-w --demo`` serves the app connected to the
+   simulated target (one request to ``/api/status``).
+3. ``dist/pyX2Cscope_win_amd64_<tag>.zip`` is created; the update check of the app looks for this name.
+
+Usage::
+
+    python scripts/build.py                 # tag v<version of pyproject.toml>
+    python scripts/build.py --tag v0.7.5    # the release tag; must match the version
+    python scripts/build.py --no-test       # skip the smoke test
+
+Linux and the Raspberry Pi use pip (see doc/install.rst); there is no executable for them.
 """
 
+import argparse
+import json
 import os
-import shutil
+import re
+import socket
 import subprocess
 import sys
+import time
+import urllib.error
+import urllib.request
 import zipfile
-from datetime import datetime
+from pathlib import Path
 
-import requests
+ROOT = Path(__file__).resolve().parent.parent
+SPEC = ROOT / "pyx2cscope_win.spec"
+DIST = ROOT / "dist"
+PROGRAM_DIR = DIST / "pyX2Cscope"
+EXECUTABLE = PROGRAM_DIR / "pyX2Cscope.exe"
+ZIP_PREFIX = "pyX2Cscope_win_amd64_"     # pyx2cscope/app/updates.py looks for this name
+COMMAND_TIMEOUT_S = 60
+SERVER_TIMEOUT_S = 60
+POLL_S = 0.5
+HTTP_TIMEOUT_S = 2
 
-import pyx2cscope
 
-project_dir = os.path.join(os.path.dirname(pyx2cscope.__file__), "..")
-os.chdir(project_dir)
+def fail(message: str):
+    """Stop the build with an error message."""
+    print(f"ERROR: {message}", file=sys.stderr)
+    sys.exit(1)
 
 
-def get_version():
-    """Extract version from pyproject.toml or use a default."""
-    try:
-        with open("pyproject.toml", "r") as f:
-            for line in f:
-                if line.strip().startswith("version"):
-                    return line.split("=")[1].strip().strip("\"'")
-    except Exception:
-        pass
-    # Fallback to current date if version not found.
-    return datetime.now().strftime("%Y.%m.%d")
+def project_version() -> str:
+    """Return the version in the [project] table of pyproject.toml."""
+    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    match = re.search(r'^\[project\][^\[]*?^version\s*=\s*"([^"]+)"', text, re.MULTILINE | re.DOTALL)
+    if not match:
+        fail("no version in the [project] table of pyproject.toml")
+    return match.group(1)
+
+
+def check_tag(tag: str, version: str):
+    """Stop if the release tag does not name the version that is built (``v0.7.5`` or ``0.7.5``)."""
+    if tag.removeprefix("v") != version:
+        fail(f"tag {tag} does not match the version {version} in pyproject.toml")
 
 
 def build_executable():
-    """Build the executable using PyInstaller."""
-    print("Building executable with PyInstaller...")
-    result = subprocess.run(
-        ["pyinstaller", "--noconfirm", "--clean", "pyx2cscope_win.spec"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    """Run PyInstaller with the Windows spec (its output is shown as it runs)."""
+    print(f"Building {EXECUTABLE.relative_to(ROOT)} with PyInstaller...", flush=True)
+    result = subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", str(SPEC)],
+                            cwd=ROOT, check=False)
     if result.returncode != 0:
-        print("Error building executable:")
-        print(result.stderr)
-        sys.exit(1)
-    print("Build completed successfully!")
+        fail(f"PyInstaller exit code {result.returncode}")
+    if not EXECUTABLE.is_file():
+        fail(f"{EXECUTABLE} was not built")
 
 
-def copy_batch_file():
-    """Copy the batch file to the dist directory."""
-    print("Copying batch file...")
-    dst_dir = os.path.join("dist", "pyX2Cscope")
-    src = os.path.join("scripts", "startWebInterface.bat")
-    dst = os.path.join(dst_dir, "startWebInterface.bat")
-
-    try:
-        os.makedirs(dst_dir, exist_ok=True)
-        shutil.copy2(src, dst)
-        print(f"Successfully copied {src} to {dst}")
-        return dst_dir
-    except Exception as e:
-        print(f"Error copying file: {e}")
-        sys.exit(1)
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
 
 
-def create_zip_archive(source_dir, version):
-    """Create a zip archive of the distribution.
+def smoke_test(version: str):
+    """Start the built executable: it must print its version and serve the demo app.
 
-    Args:
-        source_dir: Directory containing files to be zipped.
-        version: Version string to include in the zip filename.
-
-    Returns:
-        Path to the created zip file.
+    Raises:
+        SystemExit: If the executable does not start, prints another version or the app does not answer.
     """
-    print("Creating zip archive...")
-    dist_path = os.path.join("dist")
-    zip_filename = f"pyX2Cscope_win_amd64_{version}.zip"
-    zip_path = os.path.join(dist_path, zip_filename)
-
-    # Remove existing zip if it exists.
-    if os.path.exists(zip_path):
-        os.remove(zip_path)
-
-    # Create zip file while preserving directory structure
-    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zipf:
-        # Get the parent directory of source_dir to maintain relative paths
-        base_dir = os.path.dirname(source_dir)
-        for root, dirs, files in os.walk(source_dir):
-            # Calculate the relative path from the base directory
-            rel_path = os.path.relpath(root, base_dir)
-            for file in files:
-                file_path = os.path.join(root, file)
-                # Create the path inside the zip file
-                arcname = os.path.join(rel_path, file)
-                zipf.write(file_path, arcname)
-
-    print(f"Created archive: {zip_path}")
-    return zip_path
-
-
-def download_wheel(version):
-    """Download the wheel from PyPI.
-
-    Args:
-        version: Version of the wheel to download.
-
-    Returns:
-        Path to the downloaded wheel file.
-    """
-    print(f"Downloading wheel package version {version} from PyPI...")
-    wheel_name = f"pyx2cscope-{version}-py3-none-any.whl"
-    url = f"https://files.pythonhosted.org/packages/py3/p/pyx2cscope/{wheel_name}"
-
+    print("Smoke test: --version", flush=True)
+    result = subprocess.run([str(EXECUTABLE), "--version"], capture_output=True, text=True,
+                            timeout=COMMAND_TIMEOUT_S, check=False)
+    if result.returncode != 0 or not result.stdout.strip().endswith(version):
+        fail(f"pyX2Cscope.exe --version: exit code {result.returncode}, output {result.stdout.strip()!r} "
+             f"{result.stderr.strip()!r}")
+    port = _free_port()
+    print(f"Smoke test: -w --demo on port {port}", flush=True)
+    process = subprocess.Popen([str(EXECUTABLE), "-w", "--demo", "-wp", str(port)], stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, text=True)
     try:
-        response = requests.get(url, stream=True)
-        response.raise_for_status()
-
-        os.makedirs("dist", exist_ok=True)
-        wheel_path = os.path.join("dist", wheel_name)
-
-        with open(wheel_path, "wb") as f:
-            for chunk in response.iter_content(chunk_size=8192):
-                f.write(chunk)
-
-        print(f"Successfully downloaded {wheel_name}")
-        return wheel_path
-    except Exception as e:
-        print(f"Error downloading wheel: {e}")
-        sys.exit(1)
+        status = _wait_for_status(process, port)
+    finally:
+        process.kill()
+        output = process.communicate(timeout=COMMAND_TIMEOUT_S)[0]
+    if status is None:
+        fail(f"the app did not answer on port {port}. Output:\n{output}")
+    if not status.get("connected"):
+        fail(f"the app answered but did not connect to the demo target: {status}. Output:\n{output}")
+    print(f"Smoke test passed: {status.get('device_info', {}).get('processor_id')}, "
+          f"{status.get('variables')} variables")
 
 
-def main():
-    """Main function to run the build process."""
-    version = get_version()
-    print(f"Building pyX2Cscope version {version}")
+def _wait_for_status(process: subprocess.Popen, port: int):
+    """Poll /api/status until the app answers with a connection; None on a timeout or exit."""
+    deadline = time.monotonic() + SERVER_TIMEOUT_S
+    url = f"http://localhost:{port}/api/status"
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            return None
+        try:
+            with urllib.request.urlopen(url, timeout=HTTP_TIMEOUT_S) as response:  # noqa: S310 - local
+                status = json.load(response)
+            if status.get("connected"):
+                return status
+        except (urllib.error.URLError, OSError, ValueError):
+            pass
+        time.sleep(POLL_S)
+    return None
 
-    # Build the executable.
+
+def create_zip(tag: str) -> Path:
+    """Zip dist/pyX2Cscope (with the folder pyX2Cscope inside the zip) and return the zip."""
+    archive = DIST / f"{ZIP_PREFIX}{tag}.zip"
+    archive.unlink(missing_ok=True)
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
+        for path in sorted(PROGRAM_DIR.rglob("*")):
+            if path.is_file():
+                z.write(path, path.relative_to(DIST))
+    print(f"Created {archive.relative_to(ROOT)} ({archive.stat().st_size / 1e6:.1f} MB)")
+    return archive
+
+
+def main(argv=None):
+    """Build, test and zip the Windows executable."""
+    parser = argparse.ArgumentParser(description="Build the standalone Windows executable of pyX2Cscope.")
+    parser.add_argument("--tag", help="release tag used in the zip name (default: v<version>)")
+    parser.add_argument("--no-test", action="store_true", help="skip the smoke test of the executable")
+    args = parser.parse_args(argv)
+    if os.name != "nt":
+        fail("the executable is built on Windows; Linux and the Raspberry Pi use pip (doc/install.rst)")
+    version = project_version()
+    tag = args.tag or f"v{version}"
+    check_tag(tag, version)
+    print(f"pyX2Cscope {version} ({tag})")
     build_executable()
-
-    # Copy the batch file.
-    dist_dir = copy_batch_file()
-
-    # Create zip archive.
-    zip_path = create_zip_archive(dist_dir, version)
-    print(f"Zip archive created: {zip_path}")
-
-    # Download the wheel from PyPI.
-    wheel_path = download_wheel(version)
-    print(f"Downloaded wheel: {wheel_path}")
-
-    print("\nBuild process completed successfully!")
-    print(f"Executable location: {dist_dir}")
+    if not args.no_test:
+        smoke_test(version)
+    archive = create_zip(tag)
+    print(f"\nDone: {archive}")
+    if os.environ.get("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+            f.write(f"zip={archive}\n")
 
 
 if __name__ == "__main__":

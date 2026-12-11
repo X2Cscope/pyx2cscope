@@ -1,6 +1,6 @@
 """Capture a speed step response with a triggered scope and save the plot as PNG.
 
-Runs standalone or inside the Qt/web Scripting tab.
+Runs standalone or in the Script view of the pyX2Cscope app.
 """
 
 import logging
@@ -33,12 +33,12 @@ logging.basicConfig(
     filename=__file__ + ".log",
 )
 
-# Check if x2cscope was injected by the Scripting tab, otherwise create our own
+# Check if x2cscope was injected by the Script view, otherwise create our own
 owns_connection = globals().get("x2cscope") is None
 if owns_connection:
     x2cscope = X2CScope(elf_file=get_elf_file_path())
 
-# Get stop_requested function if running from Scripting tab, otherwise use a dummy
+# Get stop_requested function if running from the Script view, otherwise use a dummy
 stop_requested = globals().get("stop_requested", lambda: False)
 
 

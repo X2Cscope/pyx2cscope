@@ -3,13 +3,13 @@
 #
 #   sh tests/firmware_sim/build_all.sh <X2Cscope library git repo> <output dir> [refs...]
 #
-# Default refs: the supported releases and the scope streaming branch. Then run
+# Default refs: the supported releases, the release candidate with scope streaming and develop. Then run
 #   X2CSCOPE_SIM_DIR=<output dir> pytest tests/test_firmware_compat.py
 set -e
 repo=$1
 out=$2
 shift 2
-refs=${*:-"v2.1 v3.0 v3.1 v3.2 origin/feature/13-scope-streaming"}
+refs=${*:-"v2.1 v3.0 v3.1 v3.2 v3.3-rc1 origin/develop"}
 here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
 mkdir -p "$out"

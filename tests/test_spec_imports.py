@@ -7,7 +7,6 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).parent.parent
 WIN_SPEC = REPO_ROOT / "pyx2cscope_win.spec"
-LINUX_SPEC = REPO_ROOT / "pyx2cscope_linux.spec"
 
 
 def _extract_hiddenimports(spec_path: Path) -> list[str]:
@@ -44,24 +43,10 @@ def test_win_spec_hiddenimports():
     assert not missing, f"Missing hiddenimports in pyx2cscope_win.spec: {', '.join(missing)}"
 
 
-def test_linux_spec_hiddenimports():
-    """All hiddenimports in pyx2cscope_linux.spec must be importable on Linux."""
-    if sys.platform != "linux":
-        import pytest
-        pytest.skip("Linux spec only tested on Linux")
-    imports = _extract_hiddenimports(LINUX_SPEC)
-    assert imports, f"No hiddenimports found in {LINUX_SPEC}"
-    missing = _check_imports(imports)
-    assert not missing, f"Missing hiddenimports in pyx2cscope_linux.spec: {', '.join(missing)}"
-
-
 def test_spec_hiddenimports_cross_platform():
     """Common hiddenimports (non-OS-specific) must be importable on any platform."""
     # Modules expected on all platforms
     common = [
-        "engineio.async_drivers.threading",
-        "engineio.async_server",
-        "engineio.async_socket",
         "can",
         "can.interfaces",
         "can.interfaces.pcan",

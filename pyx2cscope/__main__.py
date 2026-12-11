@@ -1,7 +1,7 @@
 """Main entry point for the X2Cscope application.
 
 This module parses the command-line arguments, initializes the logging configuration,
-and launches the Qt or the Web user interface.
+and starts the pyX2Cscope app (window or web server).
 
 It is used by ``python -m pyx2cscope``, by the ``pyx2cscope`` console script
 (``pyx2cscope.__main__:main``) and by the standalone executable.
@@ -28,14 +28,17 @@ logging.basicConfig(level=logging.ERROR)
 import argparse
 
 import pyx2cscope
-from pyx2cscope import gui, utils
 from pyx2cscope.utils import vscode
 
 _EPILOG = """\
 examples:
-  pyX2Cscope -e my_elf.elf -p AUTO           Qt GUI, connect via auto-detected serial port
-  pyX2Cscope -e my_elf.elf -p COM3 -w        Web GUI, connect via COM3
-  pyX2Cscope -w --host 0.0.0.0 -wp 8080      Web GUI reachable from other devices
+  pyX2Cscope -e my_elf.elf -p AUTO           open the app, connect via auto-detected serial port
+  pyX2Cscope -e my_elf.elf -p COM3 -w        serve the app to browsers, connect via COM3
+  pyX2Cscope -w --host 0.0.0.0 -wp 8080      reachable from other devices (they sign in with the password)
+  pyX2Cscope --set-password                  set the password other computers sign in with
+  pyX2Cscope --dashboard                     only the dashboard
+  pyX2Cscope --dashboard motor.x2cd.json     only the dashboard, loaded from the file and connected
+  pyX2Cscope --demo                          the demo dashboard on a simulated motor, no hardware needed
   pyX2Cscope --install scipy pandas          install packages for scripts (executable only)
   pyX2Cscope --vscode-task ../my_project     add a 'Run pyX2Cscope' task to the VS Code project
 
@@ -43,7 +46,7 @@ For documentation visit https://x2cscope.github.io/pyx2cscope/."""
 
 
 def _early_install(argv: list) -> bool:
-    """Handle --install before argparse so it never reaches _args_check.
+    """Handle --install before argparse, so the package names are not parsed as options.
 
     Args:
         argv: The command-line arguments without the program name.
@@ -153,42 +156,70 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "-e",
         "--elf",
-        help="Path to elf-file, i.e. -e my_elf.elf. If omitted, the path stored in config.ini is used.",
+        help="Path to the elf-file (or YML/PKL export) of the firmware, i.e. -e my_elf.elf. "
+        "Without it, the app opens the session of the last run.",
     )
     parser.add_argument(
         "-p",
         "--port",
         help="The serial port to be used, i.e. COM3 or /dev/ttyUSB0. "
         "Use AUTO to try every available serial port and connect to the first one with an LNet device. "
-        "Together with an elf-file, the GUI connects at startup.",
+        "Together with an elf-file, the app connects at startup.",
     )
-
-    gui_group = parser.add_mutually_exclusive_group()
-    gui_group.add_argument(
-        "-q",
-        "--qt",
-        action="store_true",
-        help="Start the Qt user interface (default).",
-    )
-    gui_group.add_argument(
+    parser.add_argument(
         "-w",
         "--web",
         action="store_true",
-        help="Start the Web user interface.",
+        help="Serve the app to browsers instead of opening a window (http://localhost:5000 by default).",
+    )
+    parser.add_argument(
+        "--dashboard",
+        nargs="?",
+        const=True,
+        default=False,
+        metavar="DASHBOARD_FILE",
+        help="Open only the dashboard (a window, or with -w the browser page /dashboard). With a dashboard file "
+        "(.x2cd.json), load it and connect with its connection unless -e or --session is given.",
+    )
+    parser.add_argument(
+        "--session",
+        metavar="SESSION_FILE",
+        help="Open this session file at start and connect.",
+    )
+    parser.add_argument(
+        "--demo",
+        action="store_true",
+        help="Try the app without hardware: connect to a simulated motor drive and open the demo dashboard, "
+        "which shows every widget type. With --dashboard FILE, that dashboard is opened instead. "
+        "The demo files are copied to the folder 'demo' of the user configuration folder.",
     )
     parser.add_argument(
         "-wp",
         "--web-port",
         type=int,
         default="5000",
-        help="Configure the Web Server port, 5000 is the default value. Use together with -w.",
+        help="Port of the web server, 5000 is the default value. Use together with -w.",
     )
     parser.add_argument(
         "--host",
         type=str,
         default="localhost",
-        help="Configure the Web Server address, localhost is the default value. "
-        "Use 0.0.0.0 to accept connections from other devices. Use together with -w.",
+        help="Address of the web server, localhost is the default value. "
+        "Use 0.0.0.0 to accept connections from other devices; they sign in with the password. Use together with -w. "
+        "External access can also be switched on in the Settings view while the app runs.",
+    )
+    parser.add_argument(
+        "--set-password",
+        action="store_true",
+        help="Ask for the password other computers sign in with, store it and exit "
+        "(the same as in the Settings view of the app).",
+    )
+    parser.add_argument(
+        "--root",
+        action="append",
+        metavar="FOLDER",
+        help="Folder the built-in file browser shares with browsers (repeat for several). "
+        "Default: the home folder and the current folder. Use together with -w.",
     )
     parser.add_argument(
         "-v",
@@ -226,7 +257,7 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def parse_arguments(argv: list | None = None):
+def parse_arguments(argv: list | None = None) -> argparse.Namespace:
     """Parse the command-line arguments.
 
     For a complete list of arguments, execute python -m pyx2cscope --help
@@ -235,18 +266,9 @@ def parse_arguments(argv: list | None = None):
         argv: The arguments to parse without the program name. Defaults to sys.argv[1:].
 
     Returns:
-        tuple: The known arguments (argparse.Namespace) and the list of unknown arguments,
-        which are forwarded to the Qt application.
+        argparse.Namespace: The arguments.
     """
-    return build_parser().parse_known_args(argv)
-
-
-def _args_check(k_args: argparse.Namespace):
-    # if elf is not supplied, check if there is a valid config file
-    if k_args.elf is None:
-        path = utils.get_elf_file_path()
-        if path:
-            k_args.elf = path
+    return build_parser().parse_args(argv)
 
 
 def _task_gui_args(k_args: argparse.Namespace) -> list:
@@ -298,19 +320,42 @@ def main(argv: list | None = None):
     if _early_install(argv):
         return
 
-    known_args, unknown_args = parse_arguments(argv)
-    if known_args.vscode_task is not None:
-        _create_vscode_task(known_args)
+    args = parse_arguments(argv)
+    if args.demo and (args.elf or args.port or args.session):
+        build_parser().error("--demo uses the simulated target: it cannot be combined with -e, -p or --session")
+    if args.vscode_task is not None:
+        _create_vscode_task(args)
         return
-    _args_check(known_args)
 
     logging.root.handlers.clear()
-    pyx2cscope.set_logger(level=known_args.log_level, console=known_args.log_console)
+    pyx2cscope.set_logger(level=args.log_level, console=args.log_console)
+    if args.set_password:
+        from pyx2cscope.app import launcher
 
-    if known_args.web:
-        gui.execute_web(**known_args.__dict__)
+        raise SystemExit(launcher.set_password_interactive())
+    _start_app(args)
+
+
+def _start_app(args: argparse.Namespace):
+    """Open the app window, or serve the app to browsers with -w.
+
+    Args:
+        args: The parsed command-line arguments.
+
+    Raises:
+        SystemExit: If the packages of the app are not installed.
+    """
+    from pyx2cscope.app import launcher
+
+    dashboard = bool(args.dashboard) or args.demo
+    dashboard_file = args.dashboard if isinstance(args.dashboard, str) else None
+    if args.web:
+        launcher.run_server(host=args.host, port=args.web_port, roots=args.root, elf=args.elf,
+                            serial_port=args.port, session=args.session, dashboard=dashboard,
+                            dashboard_file=dashboard_file, demo=args.demo)
     else:
-        gui.execute_qt(unknown_args, **known_args.__dict__)
+        launcher.run_desktop(elf=args.elf, serial_port=args.port, session=args.session, dashboard=dashboard,
+                             dashboard_file=dashboard_file, demo=args.demo)
 
 
 if __name__ == "__main__":

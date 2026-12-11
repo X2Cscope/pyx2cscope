@@ -31,7 +31,8 @@ class ElfParser(ABC):
         elf_file: An object representing the ELF file, specific to the implementation.
         variable_map (dict): A map of variable names to their corresponding information.
 
-    Methods:
+    The methods are:
+
         get_var_info: Return information about a specified variable.
         get_var_list: Return a list of variable names from the ELF file.
         map_variables: Map variables from the parsed DWARF information.
