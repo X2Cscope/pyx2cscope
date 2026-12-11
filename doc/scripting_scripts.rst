@@ -1,8 +1,8 @@
-Running Scripts in the GUI
+Running Scripts in the App
 ==========================
 
-Both the Qt and Web interfaces include a built-in scripting tab that lets you
-load and execute Python scripts without leaving the application.  Scripts have
+The **Script** view of the app (see :doc:`app`) lets you load, edit and execute
+Python scripts without leaving the application.  Scripts have
 access to the live ``x2cscope`` connection and can read/write firmware variables,
 collect scope data, and use any Python library installed on the system.
 
@@ -24,19 +24,20 @@ script's namespace:
    * - Name
      - Description
    * - ``x2cscope``
-     - The active :class:`~pyx2cscope.x2cscope.X2CScope` instance, or ``None``
-       if the GUI is not connected to a target.
+     - The app's live :class:`~pyx2cscope.x2cscope.X2CScope` instance, or ``None``
+       if the app is not connected to a target.
    * - ``stop_requested``
      - A callable that returns ``True`` when the user clicks the **Stop** button.
        Use it to exit loops gracefully.
    * - ``__name__``
      - ``"__main__"``
    * - ``__file__``
-     - Qt GUI: the full path of the script. Web GUI: only the file name of the
-       script, so paths built from it resolve to the server's working directory.
+     - The full path of the script file on the computer running pyX2Cscope.
+       In browser mode the script is saved there too, so paths built from
+       ``__file__`` point to that computer.
 
-Everything the script prints, and any error, is shown in the output panel of
-the Scripting tab. ``sys.exit()`` ends the script and its exit code is shown.
+Everything the script prints, and any error, is shown in the **Output** panel
+of the Script view. ``sys.exit()`` ends the script and its exit code is shown.
 
 A minimal script:
 
@@ -49,10 +50,10 @@ A minimal script:
         print(f"Value: {var.get_value()}")
         time.sleep(0.5)
 
-Scripts that work both standalone and inside the GUI
+Scripts that work both standalone and inside the app
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Use ``globals().get()`` to detect whether the script is running inside the GUI
+Use ``globals().get()`` to detect whether the script is running inside the app
 or directly from the command line:
 
 .. code-block:: python
@@ -85,13 +86,13 @@ not hard-code them.
 
 .. note::
 
-   Creating a new ``X2CScope`` connection while the GUI is already connected to
+   Creating a new ``X2CScope`` connection while the app is already connected to
    the same port will cause a conflict.  Always check ``globals().get("x2cscope")``
    before opening your own connection.
 
 .. note::
 
-   Calling ``x2cscope.disconnect()`` on the injected instance closes the GUI's
+   Calling ``x2cscope.disconnect()`` on the injected instance closes the app's
    own connection. Disconnect only when the script created the connection.
 
 Guidelines
@@ -190,18 +191,15 @@ to scripts.
 
 .. code-block:: console
 
-   pip install "pyx2cscope[gui]"
-   python -m pyx2cscope -e firmware.elf
+   pip install "pyx2cscope[app]"
 
-``[gui]`` installs both GUIs, as in the executable; add ``[examples]`` for numpy, matplotlib and pandas. Use
-``pyx2cscope[qt]`` or ``pyx2cscope[web]`` for only one of the GUIs (see :doc:`install`).
-
-Or, to get a specific interface:
+``[app]`` installs the app, as in the executable; add ``[examples]`` for numpy, matplotlib and pandas
+(see :doc:`install`).  Then start the app in its window or for browsers:
 
 .. code-block:: console
 
-   python -m pyx2cscope -e firmware.elf          # Qt GUI (default)
-   python -m pyx2cscope -e firmware.elf -w        # Web GUI
+   python -m pyx2cscope -e firmware.elf          # desktop window (default)
+   python -m pyx2cscope -e firmware.elf -w       # browser, http://localhost:5000
 
 With this approach you install extra libraries the normal way:
 

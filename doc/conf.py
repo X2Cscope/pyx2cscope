@@ -29,6 +29,7 @@ sys.path.insert(0, os.path.abspath("../pyx2cscope"))
 extensions = [
     "myst_parser",
     "sphinx.ext.autodoc",
+    "sphinx.ext.napoleon",          # Google-style docstrings (Args:, Returns:, Raises:) of the API pages
     "sphinx.ext.extlinks",
     "sphinx.ext.coverage",
     "sphinx.ext.viewcode",
@@ -38,10 +39,14 @@ extensions = [
     "autoapi.extension",
 ]
 
+# "Attributes:" sections as a field list: autoapi already lists every attribute (no duplicate objects)
+napoleon_use_ivar = True
 autoapi_dirs = ["../pyx2cscope"]
 autoapi_ignore = [
     "*/examples/*",
-    "*/gui/*",  # For now, we ignore this
+    "*/gui/*",  # leftovers of the removed Qt/Flask GUIs in local checkouts
+    "*/app/resources/*",  # template of new scripts, not API
+    "*/app/static/*",
 ]
 
 suppress_warnings = [
