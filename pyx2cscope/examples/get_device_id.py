@@ -23,8 +23,11 @@ device_info = x2c_scope.get_device_info()
 # i.e.: {
 #   'processor_id': '__GENERIC_MICROCHIP_PIC32__',
 #   'uc_width': '32-bit',
-#   'date': 'Mar 32019',
+#   'date': 'Mar 32019',          # firmware build (compilationDate of the application)
 #   'time': '1220',
+#   'monitor_date': 'Mar 32019',  # X2Cscope library build
+#   'monitor_time': '1220',
+#   'monitor_version': 5,
 #   'AppVer': 1,
 #   'dsp_state': 'Application runs on target'
 #   }

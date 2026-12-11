@@ -14,10 +14,11 @@ from typing import Dict, List, Optional
 from mchplnet.errors import ServiceResult
 from mchplnet.interfaces.abstract_interface import Interface
 from mchplnet.interfaces.factory import InterfaceFactory, InterfaceType
-from mchplnet.lnet import LNet
+from mchplnet.lnet import SCOPE_STATE_IDLE, LNet
 from mchplnet.services.frame_load_parameter import LoadScopeData
-from mchplnet.services.scope import ScopeChannel, ScopeTrigger
-from pyx2cscope.stream import ScopeStream, StreamChannel, StreamData, default_ring_samples
+from mchplnet.services.frame_stream_control import RING_WHOLE_ARRAY
+from mchplnet.services.scope import ScopeChannel, ScopeSetup, ScopeTrigger
+from pyx2cscope.stream import ScopeStream, StreamChannel, StreamData
 from pyx2cscope.variable.variable import Variable, VariableInfo
 from pyx2cscope.variable.variable_factory import FileType, VariableFactory
 
@@ -287,7 +288,12 @@ class X2CScope:
 
         Calling this method will start the scope sampling at the microcontroller side.
         This function should be called once all the required settings are made for data acquisition.
+
+        Raises:
+            RuntimeError: While a stream runs (the scope either captures or streams; stop it first).
         """
+        if self.is_streaming():
+            raise RuntimeError("the scope is streaming: stop the stream (stop_stream()) before a capture")
         self.lnet.save_parameter()
 
     def is_scope_data_ready(self) -> bool:
@@ -490,7 +496,7 @@ class X2CScope:
     # ------------------------------------------------------------------ scope streaming
 
     def supports_streaming(self) -> bool:
-        """Return True if the firmware supports scope streaming (X2Cscope_EnableStreaming())."""
+        """Return True if the firmware supports scope streaming (X2CSCOPE_STREAMING 1 in X2Cscope.c)."""
         return self.lnet.supports_streaming
 
     def start_stream(
@@ -504,17 +510,24 @@ class X2CScope:
     ) -> ScopeStream:
         """Start streaming variables continuously.
 
-        The stream variables are independent of the scope channels: triggered captures with other
-        channels (:meth:`add_scope_channel`, :meth:`request_scope_data`) work while streaming. A triggered
-        capture must not be running when the stream starts. A background thread receives the samples;
-        collect them with :meth:`get_stream_data`.
+        Provisional: the streaming API (start_stream(), get_stream_data(), StreamData) may still change in a
+        minor release while the firmware support is a release candidate (X2Cscope library v3.3-rc1).
+
+        The scope either captures or streams: the device streams its scope channels, so starting a
+        stream sends ``variables`` as the scope channels of the device (the channels set with
+        :meth:`add_scope_channel` stay configured here and are sent again by the next
+        :meth:`request_scope_data`). While the stream runs, :meth:`request_scope_data` raises
+        RuntimeError; stop the stream to capture. A running capture is stopped by the start. A background
+        thread receives the samples; collect them with :meth:`get_stream_data`.
 
         Args:
             variables: The variables to stream (1 to 8, each up to 8 bytes).
             stream_sample_time: Stream every n-th X2Cscope_Update() call; independent of set_sample_time().
             update_frequency_hz: Call rate of X2Cscope_Update(); gives StreamData.time and the keep-alive.
-            ring_samples: Stream ring size on the device in samples (default: two frames, max 1/4 buffer).
-            auto_stream_sample_time: Let the device double the stream sample time while samples are lost.
+            ring_samples: Stream ring size on the device in samples (default: the whole scope buffer, which
+                bridges the longest pauses of the link).
+            auto_stream_sample_time: Raise the stream sample time while samples are lost and lower it again
+                when the link has room (done by pyX2Cscope, not by the device).
             keep_alive_s: Device stops after this many s without a request (needs update_frequency_hz).
 
         Returns:
@@ -523,21 +536,27 @@ class X2CScope:
         Raises:
             RuntimeError: If the firmware does not support streaming.
             ValueError: If no or too many variables are given, a variable is None, or a value is out of range.
-            LNetDeviceError: If the device rejects the request, e.g. error 0x24 while a triggered capture runs.
+            LNetDeviceError: If the device rejects the request, e.g. error 0x15 if the ring does not fit.
         """
         if not self.supports_streaming():
-            raise RuntimeError("The firmware does not support scope streaming (needs X2Cscope_EnableStreaming())")
+            raise RuntimeError("The firmware does not support scope streaming (build it with X2CSCOPE_STREAMING 1 in X2Cscope.c)")
         variables = list(variables or [])
         if not 1 <= len(variables) <= MAX_STREAM_CHANNELS:
             raise ValueError(f"start_stream() needs 1 to {MAX_STREAM_CHANNELS} variables, got {len(variables)}")
         if any(v is None for v in variables):
             raise ValueError("start_stream(): a variable is None (not found in the ELF file?)")
         channels = [StreamChannel(v.info.name, v.get_width(), v.bytes_to_value, v.info.address) for v in variables]
+        names = [c.name for c in channels]
+        if len(set(names)) != len(names):
+            raise ValueError("start_stream(): a variable is given twice")
         self.stop_stream()
+        setup = ScopeSetup()
+        for variable in variables:
+            setup.add_channel(get_variable_as_scope_channel(variable))
+        setup.set_scope_state(SCOPE_STATE_IDLE)
         stream = ScopeStream(self.lnet, channels, update_frequency_hz, keep_alive_s or None)
-        if ring_samples is None:
-            ring_samples = default_ring_samples(stream.sample_size, self.lnet.scope_data.data_array_size)
-        stream.start(max(1, stream_sample_time) - 1, ring_samples, auto_stream_sample_time)
+        stream.start(max(1, stream_sample_time) - 1, RING_WHOLE_ARRAY if ring_samples is None else ring_samples,
+                     auto_stream_sample_time, scope_setup=setup)
         self._stream = stream
         return stream
 
@@ -562,7 +581,17 @@ class X2CScope:
             stream.stop()
 
     def get_device_info(self):
-        """Returns the device information as a dictionary."""
+        """Returns the device information as a dictionary.
+
+        ``date`` and ``time`` are the build date and time of the firmware: the ``compilationDate`` the
+        application passes to the X2Cscope library (``Mmm DDYYYY`` and ``HHMM``, e.g. ``"Mar 32019"``,
+        ``"1220"``). Firmware that passes no build date sends dashes. ``monitor_date`` and
+        ``monitor_time`` are the build date and time of the X2Cscope library itself.
+
+        Returns:
+            dict: ``processor_id``, ``uc_width``, ``date``, ``time``, ``monitor_date``, ``monitor_time``,
+            ``monitor_version``, ``AppVer`` and ``dsp_state``.
+        """
         device_info = self.variable_factory.device_info
         uc_width_value = "8-bit"
         if device_info.uc_width == UC_WIDTH_16BIT:
@@ -572,8 +601,11 @@ class X2CScope:
         return {
             "processor_id": device_info.processor_id,
             "uc_width": uc_width_value,
-            "date": device_info.monitor_date,  ##TODO Change to APP date once implemented
-            "time": device_info.monitor_time,  # TODO Change to APP time once implemented
+            "date": device_info.app_date,
+            "time": device_info.app_time,
+            "monitor_date": device_info.monitor_date,
+            "monitor_time": device_info.monitor_time,
+            "monitor_version": device_info.monitor_version,
             "AppVer": device_info.app_version,
             "dsp_state": device_info.dsp_state,
         }

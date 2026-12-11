@@ -60,7 +60,8 @@ class VariableFactory:
         device_info: Information about the connected device.
         parser (ElfParser): An instance of the appropriate ELF parser based on the device's architecture.
 
-    Methods:
+    The methods are:
+
         get_var_list: Retrieves a list of variable names from the ELF file.
         get_variable: Gets a Variable object based on the variable name.
         _get_variable_instance: Creates a Variable instance from provided information.

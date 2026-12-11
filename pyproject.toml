@@ -21,7 +21,7 @@ dependencies = [
   "python-can>=4.0.0,<5.0.0",
   "pyelftools>=0.31,<0.32",
   "pyyaml>=6.0.1,<7.0.0",
-  "mchplnet==0.6.1",
+  "mchplnet==0.7.0",
 ]
 
 [project.optional-dependencies]

@@ -1,8 +1,9 @@
-"""Scope streaming: continuous sampling of scope channels (firmware with X2Cscope_EnableStreaming()).
+"""Scope streaming: continuous sampling of scope channels (firmware with X2CSCOPE_STREAMING 1 in X2Cscope.c).
 
-The firmware samples the scope channels in X2Cscope_Update() and pushes them as stream frames. A
-reader thread drains the link, decodes the samples and keeps the device's keep-alive running; the
-caller collects the samples with :meth:`ScopeStream.get_data`.
+The firmware samples the scope channels in X2Cscope_Update() and pushes them as stream frames; the
+scope either captures or streams. The ring on the device is the whole scope buffer by default, so it
+bridges pauses of the link. A reader thread drains the link, decodes the samples and keeps the device's
+keep-alive running; the caller collects the samples with :meth:`ScopeStream.get_data`.
 
 Use it through :class:`pyx2cscope.x2cscope.X2CScope`: ``start_stream()``, ``get_stream_data()``,
 ``stop_stream()``. Protocol: doc/scope_streaming.md in the X2Cscope firmware library.
@@ -18,27 +19,29 @@ from typing import Callable, Dict, List, Optional, Tuple
 from mchplnet.errors import LNetError
 from mchplnet.lnet import LNet
 from mchplnet.services.frame_stream_control import (
-    FLAG_CONFIG_CHANGED,
-    FLAG_HOST_LOST,
-    STREAM_HEADER_SIZE,
+    MAX_PRESCALER,
+    RING_WHOLE_ARRAY,
+    STOP_REASON_CONFIG,  # noqa: F401 (re-exported, a value of StreamData.stop_reason)
+    STOP_REASON_HOST,  # noqa: F401 (re-exported, a value of StreamData.stop_reason)
+    STOP_REASON_HOST_LOST,
     StreamFrame,
     StreamStatus,
     parse_stream_frame,
+    unwrap_timestamp,
 )
+from mchplnet.services.scope import ScopeSetup
 
-TICK_WRAP = 1 << 32
-LNET_MAX_DATA = 255                 # SIZE is one byte
-STREAM_MAX_DATA = LNET_MAX_DATA - STREAM_HEADER_SIZE
-RING_FRAMES = 2                     # default ring: two full stream frames
-RING_MIN_SAMPLES = 8
-RING_MAX_ARRAY_FRACTION = 4         # the ring takes at most a quarter of the scope buffer
 POLL_IDLE_S = 0.002                 # reader thread pause when nothing is buffered
 KEEP_ALIVE_REQUESTS = 3             # keep-alive requests per keep-alive period
 MAX_BUFFERED_SAMPLES = 2_000_000    # samples kept until get_data() is called; older ones are dropped
 
-STOP_REASON_HOST = "stopped by the host"
-STOP_REASON_CONFIG = "scope channels changed"
-STOP_REASON_HOST_LOST = "keep-alive timeout or connection lost"
+# host-side automatic sample factor (doc/scope_streaming.md §8.4)
+AUTO_WINDOW_S = 1.0                 # losses are evaluated over this time
+AUTO_MIN_SAMPLES = 50               # ... with at least this many due samples
+AUTO_LOSS_LIMIT = 0.005             # more than 0.5 % lost: the link is too slow, raise the factor
+AUTO_MARGIN = 1.10                  # the new factor leaves 10 % headroom over the measured need
+AUTO_STALL_S = 0.3                  # no frame for this long in a window: a stall (e.g. TCP), not a slow link
+AUTO_DECREASE_S = 10.0              # lossless this long: try the factor the measured link allows
 
 
 @dataclass
@@ -89,18 +92,6 @@ class StreamChannel:
     address: int = 0
 
 
-def default_ring_samples(sample_size: int, array_size: int) -> int:
-    """Return the default stream ring size in samples.
-
-    Two full stream frames, so one frame can be sent while the next one fills; at least
-    RING_MIN_SAMPLES and at most a quarter of the scope buffer.
-    """
-    per_frame = max(1, STREAM_MAX_DATA // sample_size)
-    ring = max(RING_MIN_SAMPLES, RING_FRAMES * per_frame)
-    limit = max(1, array_size // (RING_MAX_ARRAY_FRACTION * sample_size))
-    return max(1, min(ring, limit))
-
-
 class ScopeStream:
     """A running scope stream: reader thread, decoding and the collected samples."""
 
@@ -120,6 +111,17 @@ class ScopeStream:
         self.update_frequency_hz = update_frequency_hz
         self.keep_alive_s = keep_alive_s if update_frequency_hz else None
         self.status: Optional[StreamStatus] = None
+        # prescaler in effect (sample factor - 1), from the latest stream frame
+        self.prescaler: Optional[int] = None
+        self.auto = False                      # host-side automatic sample factor (§8.4)
+        self.min_prescaler = 0                 # auto never goes below the start value
+        self._need: Optional[float] = None     # sample factor the link needs (measured when samples were lost)
+        self._win = [0, 0]                     # received, lost samples in the current window
+        self._win_start = 0.0
+        self._win_stall = False
+        self._last_frame_at = 0.0
+        self._lossless_since = 0.0
+        self._pending_prescaler: Optional[int] = None
         self.total_samples = 0
         self.total_lost = 0
         self.error: Optional[Exception] = None
@@ -136,14 +138,26 @@ class ScopeStream:
 
     # ------------------------------------------------------------------ control
 
-    def start(self, prescaler: int, ring_samples: int, auto_prescaler: bool):
-        """Send Stream Control start and start the reader thread."""
+    def start(self, prescaler: int, ring_samples: int = RING_WHOLE_ARRAY, auto_prescaler: bool = True,
+              scope_setup: Optional[ScopeSetup] = None):
+        """Set the scope channels to the stream channels, send Stream Control start, start the reader thread.
+
+        Args:
+            prescaler: Sample every (prescaler + 1)-th X2Cscope_Update() call.
+            ring_samples: Ring size on the device in samples; 0 = the whole scope buffer.
+            auto_prescaler: Raise the prescaler while the link loses samples, lower it when it has room again
+                (done here on the host: the reader thread measures the losses, section 8.4 of the spec).
+            scope_setup: The stream channels as scope configuration, saved with scope state idle before the start.
+        """
         keep_alive = 0
         if self.keep_alive_s:
             keep_alive = min(int(self.keep_alive_s * self.update_frequency_hz), 0xFFFFFFFF)
         self.lnet.get_stream_frames()  # frames of an earlier stream
-        channels = [(c.address, c.size) for c in self.channels]
-        self.status = self.lnet.start_stream(channels, prescaler, ring_samples, auto_prescaler, keep_alive)
+        self.auto = bool(auto_prescaler)
+        self.min_prescaler = prescaler
+        self._win_start = self._last_frame_at = self._lossless_since = time.monotonic()
+        self.status = self.lnet.start_stream(prescaler, ring_samples, False, keep_alive, scope_setup=scope_setup)
+        self.prescaler = self.status.prescaler
         if self.status.sample_size != self.sample_size:
             self.lnet.stop_stream()
             raise RuntimeError(f"stream sample size: device {self.status.sample_size} bytes, "
@@ -190,8 +204,16 @@ class ScopeStream:
         while not self._stop_event.is_set():
             try:
                 queued = self.lnet.poll_stream()
-                for raw in self.lnet.get_stream_frames():
+                frames = self.lnet.get_stream_frames()
+                now = time.monotonic()
+                if frames:
+                    if now - self._last_frame_at > AUTO_STALL_S:
+                        self._win_stall = True      # the link paused: its losses say nothing about the rate
+                    self._last_frame_at = now
+                for raw in frames:
                     self._add(parse_stream_frame(raw))
+                if self.auto and not self._ended.is_set():
+                    self._adjust(now)
                 if next_keep_alive and time.monotonic() >= next_keep_alive and not self._ended.is_set():
                     self.status = self.lnet.get_stream_status()
                     next_keep_alive = time.monotonic() + interval
@@ -207,22 +229,67 @@ class ScopeStream:
             if not queued:
                 time.sleep(POLL_IDLE_S)
 
+    def _adjust(self, now: float):
+        """Host-side automatic sample factor, evaluated once per AUTO_WINDOW_S (reader thread).
+
+        Losses while frames keep arriving mean the link is too slow: the factor jumps to what the link
+        needs (factor × due / received, plus AUTO_MARGIN), in one step. Windows with a stall (no frame for
+        AUTO_STALL_S, e.g. a TCP retransmission) are skipped: the whole-array ring bridges those. After
+        AUTO_DECREASE_S without losses, the factor goes down to the measured need again (never below the
+        start value).
+        """
+        if self._pending_prescaler is not None:
+            if self.prescaler != self._pending_prescaler:
+                return                                  # wait until the device applied the last change
+            self._pending_prescaler = None
+            self._restart_window(now)
+            return
+        if now - self._win_start < AUTO_WINDOW_S or self.prescaler is None:
+            return
+        received, lost = self._win
+        stall = self._win_stall
+        self._restart_window(now)
+        factor = self.prescaler + 1
+        if stall:
+            return
+        if lost and received + lost >= AUTO_MIN_SAMPLES and lost > AUTO_LOSS_LIMIT * (received + lost):
+            need = factor * (received + lost) / max(received, 1)
+            self._need = need
+            self._lossless_since = now
+            self._set_factor(int(need * AUTO_MARGIN + 0.999), now)
+        elif lost:
+            self._lossless_since = now
+        elif self._need is not None and now - self._lossless_since >= AUTO_DECREASE_S:
+            self._lossless_since = now
+            target = int(self._need * AUTO_MARGIN + 0.999)
+            if target < factor:
+                self._set_factor(target, now)
+
+    def _set_factor(self, factor: int, now: float):
+        prescaler = max(self.min_prescaler, min(MAX_PRESCALER, factor - 1))
+        if prescaler == self.prescaler:
+            return
+        try:
+            self.status = self.lnet.set_stream_prescaler(prescaler)
+        except (LNetError, OSError, TimeoutError) as error:
+            logging.warning("stream: could not set the sample factor: %s", error)
+            return
+        logging.info("stream: sample factor %d -> %d (link)", self.prescaler + 1, prescaler + 1)
+        self._pending_prescaler = prescaler
+        self._restart_window(now)
+
+    def _restart_window(self, now: float):
+        with self._lock:
+            self._win = [0, 0]
+        self._win_start = now
+        self._win_stall = False
+
     def _end(self, reason: str):
         """End the stream on the host side without a final frame (e.g. the connection was re-opened)."""
         with self._lock:
             self._data.stopped = True
             self._data.stop_reason = reason
         self._ended.set()
-
-    def _unwrap(self, raw_tick: int) -> int:
-        """Return the 32-bit device tick as a tick that keeps counting past 2**32."""
-        last = self._last_tick
-        if last is None:
-            return raw_tick
-        tick = last - (last % TICK_WRAP) + raw_tick
-        if tick < last - TICK_WRAP // 2:
-            tick += TICK_WRAP
-        return tick
 
     def _add(self, frame: StreamFrame):
         with self._lock:
@@ -231,20 +298,18 @@ class ScopeStream:
                 data.gaps.append((len(data.ticks), frame.lost))
                 data.lost += frame.lost
                 self.total_lost += frame.lost
+            self._win[0] += frame.sample_count
+            self._win[1] += frame.lost
             if frame.stopped:
                 data.stopped = True
-                if frame.flags & FLAG_HOST_LOST:
-                    data.stop_reason = STOP_REASON_HOST_LOST
-                elif frame.flags & FLAG_CONFIG_CHANGED:
-                    data.stop_reason = STOP_REASON_CONFIG
-                else:
-                    data.stop_reason = STOP_REASON_HOST
+                data.stop_reason = frame.stop_reason
                 self._ended.set()
                 return
             if frame.sample_count and frame.sample_size != self.sample_size:
                 logging.error("stream frame with %d-byte samples, expected %d", frame.sample_size, self.sample_size)
                 return
-            first = self._unwrap(frame.timestamp)
+            self.prescaler = frame.prescaler          # changed by set_prescaler() or the host-side auto factor
+            first = unwrap_timestamp(frame.timestamp, self._last_tick)
             step = frame.prescaler + 1
             values = [data.channels[c.name] for c in self.channels]
             raw = frame.data
