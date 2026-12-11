@@ -231,7 +231,7 @@
       {#if remoteClients.length && app.info?.local !== false}
         <!-- only on this computer, only while devices of other computers are signed in -->
         <button class="badge warn statusbtn" onclick={() => (view = "settings")}
-          title="Signed in from other computers: {remoteClients.map((c) => c.address).join(', ')}. Manage them in Settings.">
+          title="Signed in from other computers: {remoteClients.map((c) => (c.name ? `${c.name} (${c.address})` : c.address)).join(', ')}. Manage them in Settings.">
           <Icon name="eye" size={13} /> {remoteClients.length} remote {remoteClients.length === 1 ? "device" : "devices"}
         </button>
       {/if}

@@ -255,6 +255,12 @@ class SessionSettings(BaseModel):
     hours: float
 
 
+class SignOutRequest(BaseModel):
+    """Which device to sign out; without ``id`` every device of other computers."""
+
+    id: Optional[str] = None
+
+
 class PasswordRequest(BaseModel):
     """A new password for other computers."""
 
@@ -347,11 +353,18 @@ def _routes_remote(app: FastAPI, remote: RemoteAccess):
         return dict(status, local=True)
 
     @app.post("/api/remote/signout", tags=["general"])
-    def sign_out_all():
-        """End every sign-in of other computers; their live connections are closed (only from this computer)."""
+    def sign_out(req: Optional[SignOutRequest] = None):
+        """End the sign-in of one device (``id`` of the device list) or of all devices of other computers.
+
+        Their live connections are closed; they need the password again (only from this computer).
+        """
         _local_only()
-        remote.credentials.sign_out_all()
-        remote.clients.forget()
+        if req is not None and req.id:
+            remote.credentials.sign_out(req.id)
+            remote.clients.forget(req.id)
+        else:
+            remote.credentials.sign_out_all()
+            remote.clients.forget()
         status = remote.status()
         app.state.core.bus.publish("remote", status)
         return dict(status, local=True)

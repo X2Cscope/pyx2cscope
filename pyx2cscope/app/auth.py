@@ -9,7 +9,9 @@ The app can write target variables and run Python scripts, so only trusted clien
   after the sign-in duration of the Settings (12 hours by default); then the password is asked again.
   Changing the password or "Sign out all devices" ends every sign-in. Without a password other computers
   are refused. Programs sign in with ``POST /login`` and keep the cookie. The signed-in devices seen
-  recently are counted in memory (:class:`RemoteClients`) and shown on this computer.
+  recently are counted in memory (:class:`RemoteClients`) and shown on this computer, with the name the
+  user gave at sign-in (a nickname to tell the devices apart: no user accounts, nothing is logged). One
+  device can be signed out on its own; it is kept in a revocation list until its sign-in would expire.
 - **Every client**: requests that change something and WebSocket connections must come from a page of
   this server (``Origin`` matches ``Host``), so other web sites cannot use the app through the browser.
   Requests that arrive on a loopback-only listener must use a loopback host name (DNS rebinding).
@@ -19,6 +21,7 @@ set in the Settings view or with ``pyx2cscope --set-password``.
 """
 
 import asyncio
+import base64
 import contextvars
 import hashlib
 import hmac
@@ -60,6 +63,7 @@ WS_CLOSE_UNAUTHORIZED = 4401
 WS_CLOSE_FORBIDDEN = 4403
 MAX_LOGIN_BODY = 4096
 MAX_AGENT_LENGTH = 200
+MAX_NAME_LENGTH = 40                 # name of a device of another computer, shown on this computer
 
 LOGIN_PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -80,12 +84,33 @@ button{{height:36px;border:0;border-radius:6px;background:#e2231a;color:#fff;fon
 {error}
 {fields}
 </form></body></html>"""
-LOGIN_FIELDS = """<input type="password" name="password" placeholder="Password" autofocus autocomplete="current-password">
+LOGIN_FIELDS = """<input type="text" name="name" placeholder="Your name" value="{name}" maxlength="40" required
+ autocomplete="nickname" title="Shown on the computer that runs pyX2Cscope, next to the address of this device">
+<input type="password" name="password" placeholder="Password" autocomplete="current-password" required>
 <input type="hidden" name="next" value="{next}">
 <button type="submit">Sign in</button>"""
-TEXT_SIGN_IN = "Sign in with the password of this pyX2Cscope. It is set in the Settings view on the computer that runs it."
+TEXT_SIGN_IN = ("Sign in with your name and the password of this pyX2Cscope. The password is set in the Settings "
+                "view on the computer that runs it; your name is shown there next to the address of this device.")
+TEXT_NO_NAME = "Enter your name."
 TEXT_NO_PASSWORD = ("Access from other computers is not set up: set a password in the Settings view on the "
                     "computer that runs pyX2Cscope (or run pyx2cscope --set-password there).")
+
+
+def clean_name(name: Optional[str]) -> str:
+    """Return a device name fit for display: printable characters, single spaces, at most 40 characters."""
+    text = "".join(ch if ch.isprintable() else " " for ch in str(name or ""))
+    return " ".join(text.split())[:MAX_NAME_LENGTH].strip()
+
+
+def _encode_name(name: str) -> str:
+    return base64.urlsafe_b64encode(name.encode("utf-8")).decode("ascii").rstrip("=")
+
+
+def _decode_name(text: str) -> Optional[str]:
+    try:
+        return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4)).decode("utf-8")
+    except (ValueError, UnicodeDecodeError):
+        return None
 
 
 def hash_password(password: str, salt: Optional[bytes] = None, iterations: int = PBKDF2_ITERATIONS) -> dict:
@@ -157,6 +182,7 @@ class Credentials:
         self._stored = self._load()
         self._secret = self._load_secret()
         self._generation_cache = self._generation()
+        self._revoked = self._load_revoked()
 
     @property
     def path(self) -> str:
@@ -263,48 +289,82 @@ class Credentials:
         """Invalidate every sign-in of other computers (the password stays)."""
         data = self._load_settings()
         data["generation"] = self._generation() + 1
+        data["revoked"] = {}                       # the new generation ends them all anyway
         self._save_settings(data)
         with self._lock:
             self._generation_cache = data["generation"]
+            self._revoked = {}
+
+    def _load_revoked(self) -> Dict[str, int]:
+        revoked = self._load_settings().get("revoked")
+        now = time.time()
+        if not isinstance(revoked, dict):
+            return {}
+        return {str(s): int(e) for s, e in revoked.items() if isinstance(e, (int, float)) and e > now}
+
+    def sign_out(self, sid: str):
+        """End one sign-in of another computer (until it would have expired); the others stay.
+
+        Args:
+            sid: The id of the sign-in (``id`` of :meth:`session_info` and of the device list).
+        """
+        now = time.time()
+        expires = int(now + MAX_SESSION_HOURS * SECONDS_PER_HOUR)     # longer than any sign-in lasts
+        with self._lock:
+            revoked = {s: e for s, e in self._revoked.items() if e > now}
+            revoked[sid] = expires
+            self._revoked = revoked
+        data = self._load_settings()
+        data["revoked"] = revoked
+        self._save_settings(data)
 
     # ------------------------------------------------------------------ session cookies
 
-    def _signature(self, sid: str, expires: int) -> Optional[str]:
+    def _signature(self, sid: str, expires: int, name: str = "") -> Optional[str]:
         stored = self._stored
         if not stored:
             return None
         with self._lock:
             generation = self._generation_cache
-        message = f"session:{stored['hash']}:{generation}:{sid}:{expires}".encode()
+        message = f"session:{stored['hash']}:{generation}:{sid}:{expires}:{_encode_name(name)}".encode()
         return hmac.new(self._secret, message, hashlib.sha256).hexdigest()
 
-    def new_session(self) -> Optional[tuple]:
+    def new_session(self, name: str = "") -> Optional[tuple]:
         """Create the cookie of a new sign-in.
+
+        Args:
+            name: Name of the device, shown on this computer (part of the signed cookie).
 
         Returns:
             tuple: ``(cookie value, max age in seconds)``, or None without password.
         """
+        name = clean_name(name)
         max_age = int(self.session_hours * SECONDS_PER_HOUR)
         sid = secrets.token_hex(SESSION_ID_BYTES)
         expires = int(time.time()) + max_age
-        signature = self._signature(sid, expires)
-        return (f"{sid}.{expires}.{signature}", max_age) if signature else None
+        signature = self._signature(sid, expires, name)
+        return (f"{sid}.{expires}.{_encode_name(name)}.{signature}", max_age) if signature else None
 
     def session_info(self, value: Optional[str]) -> Optional[dict]:
-        """``{"id", "expires"}`` of a valid, unexpired cookie; None otherwise.
+        """``{"id", "expires", "name"}`` of a valid, unexpired cookie; None otherwise.
 
-        The signature covers the password hash and the sign-out generation: changing the password or
-        "Sign out all devices" ends every sign-in.
+        The signature covers the password hash, the sign-out generation and the name: changing the password
+        or "Sign out all devices" ends every sign-in, and the name cannot be changed without signing in again.
+        A device signed out on its own is refused until its sign-in would have expired.
         """
         try:
-            sid, expires_text, signature = (value or "").split(".")
+            sid, expires_text, name_text, signature = (value or "").split(".")
             expires = int(expires_text)
         except ValueError:
             return None
-        expected = self._signature(sid, expires)
+        name = _decode_name(name_text)
+        expected = self._signature(sid, expires, name) if name is not None else None
         if not expected or not hmac.compare_digest(expected, signature) or expires <= time.time():
             return None
-        return {"id": sid, "expires": expires}
+        with self._lock:
+            if sid in self._revoked:
+                return None
+        return {"id": sid, "expires": expires, "name": name}
 
     def session_valid(self, value: Optional[str]) -> bool:
         """True if a cookie is a valid, unexpired sign-in."""
@@ -337,7 +397,8 @@ class RemoteClients:
         with self._lock:
             entry = self._clients.get(session["id"])
             if entry is None:
-                entry = self._clients[session["id"]] = {"id": session["id"], "address": address, "agent": agent,
+                entry = self._clients[session["id"]] = {"id": session["id"], "name": session.get("name", ""),
+                                                         "address": address, "agent": agent,
                                                          "since": time.time(), "sockets": 0}
                 new = True
             entry.update(last_seen=time.time(), expires=session["expires"], address=address)
@@ -345,8 +406,12 @@ class RemoteClients:
             self._changed()
 
     def socket(self, session: dict, address: str, agent: str, delta: int):
-        """A live connection (WebSocket) of a signed-in device opened (+1) or closed (-1)."""
-        self.seen(session, address, agent)
+        """A live connection (WebSocket) of a signed-in device opened (+1) or closed (-1).
+
+        A closing connection does not add the device again: after a sign-out it is gone from the list.
+        """
+        if delta > 0:
+            self.seen(session, address, agent)
         with self._lock:
             entry = self._clients.get(session["id"])
             if entry:
@@ -560,9 +625,10 @@ class AccessControl:
                     "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())]})
         await send({"type": "http.response.body", "body": body})
 
-    async def _login_page(self, send, next_path: str, error: str = ""):
+    async def _login_page(self, send, next_path: str, error: str = "", name: str = ""):
         if self.credentials.password_set:
-            text, fields = TEXT_SIGN_IN, LOGIN_FIELDS.format(next=html.escape(next_path or "/"))
+            text, fields = TEXT_SIGN_IN, LOGIN_FIELDS.format(next=html.escape(next_path or "/"),
+                                                             name=html.escape(name))
         else:
             text, fields = TEXT_NO_PASSWORD, ""
         error_html = f'<p class="err">{html.escape(error)}</p>' if error else ""
@@ -594,11 +660,16 @@ class AccessControl:
             next_path = "/"
         loop = asyncio.get_running_loop()
         password = (form.get("password") or [""])[0]
+        name = clean_name((form.get("name") or [""])[0])
+        if not name and self.credentials.password_set:
+            await self._login_page(send, next_path, error=TEXT_NO_NAME)
+            return
         if await loop.run_in_executor(None, self.credentials.check, password):
-            cookie, max_age = self.credentials.new_session()
-            logging.info("signed in from %s", (scope.get("client") or ("?",))[0])
+            cookie, max_age = self.credentials.new_session(name)
+            logging.info("signed in from %s as %r", (scope.get("client") or ("?",))[0], name)
             await self._redirect(send, next_path, cookie=cookie, max_age=max_age)
             return
         logging.warning("wrong password from %s", (scope.get("client") or ("?",))[0])
         await loop.run_in_executor(None, self._sleep, FAILED_LOGIN_DELAY_S)
-        await self._login_page(send, next_path, error="Wrong password." if self.credentials.password_set else "")
+        await self._login_page(send, next_path, error="Wrong password." if self.credentials.password_set else "",
+                               name=name)

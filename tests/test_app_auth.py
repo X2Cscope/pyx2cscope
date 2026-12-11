@@ -17,6 +17,7 @@ from pyx2cscope.app.server import create_app  # noqa: E402
 from tests.utils.fake_x2cscope import FakeX2CScope  # noqa: E402
 
 PASSWORD = "s3cret-pass"
+NAME = "Anna (lab PC)"
 HTTP_OK = 200
 HTTP_SEE_OTHER = 303
 HTTP_UNAUTHORIZED = 401
@@ -73,21 +74,21 @@ def test_remote_client_needs_to_sign_in(core, tmp_path, remote):
 def test_sign_in_with_password(core, tmp_path, remote):
     """The right password sets a session cookie and returns to the page; wrong ones are refused."""
     with client_for(core, tmp_path, remote, REMOTE) as c:
-        wrong = c.post("/login", data={"password": "nope", "next": "/"})
+        wrong = c.post("/login", data={"name": NAME, "password": "nope", "next": "/"})
         assert wrong.status_code == HTTP_UNAUTHORIZED and "Wrong password" in wrong.text
-        ok = c.post("/login", data={"password": PASSWORD, "next": "/dashboard"})
+        ok = c.post("/login", data={"name": NAME, "password": PASSWORD, "next": "/dashboard"})
         assert ok.status_code == HTTP_SEE_OTHER and ok.headers["location"] == "/dashboard"
         cookie = ok.headers["set-cookie"]
         assert "HttpOnly" in cookie and "SameSite=Strict" in cookie and PASSWORD not in cookie
         assert c.get("/api/status").status_code == HTTP_OK
-        evil = c.post("/login", data={"password": PASSWORD, "next": "//evil.example"})
+        evil = c.post("/login", data={"name": NAME, "password": PASSWORD, "next": "//evil.example"})
         assert evil.headers["location"] == "/"
 
 
 def test_new_password_signs_devices_out(core, tmp_path, remote):
     """Changing the password invalidates the cookies of signed-in devices."""
     with client_for(core, tmp_path, remote, REMOTE) as c:
-        c.post("/login", data={"password": PASSWORD})
+        c.post("/login", data={"name": NAME, "password": PASSWORD})
         assert c.get("/api/status").status_code == HTTP_OK
         remote.credentials.set_password("another-pass")
         assert c.get("/api/status").status_code == HTTP_UNAUTHORIZED
@@ -107,7 +108,7 @@ def test_websocket_needs_sign_in(core, tmp_path, remote):
     with client_for(core, tmp_path, remote, REMOTE) as c:
         with pytest.raises(Exception), c.websocket_connect("ws://testserver/ws") as ws:  # noqa: B017, PT011
             ws.receive_text()
-        c.post("/login", data={"password": PASSWORD})
+        c.post("/login", data={"name": NAME, "password": PASSWORD})
         with c.websocket_connect("ws://testserver/ws") as ws:
             assert ws.receive_json()["topic"]
 
@@ -121,7 +122,7 @@ def test_local_clients_need_no_password_and_may_change_settings(core, tmp_path, 
         assert c.put("/api/remote/password", json={"password": "a-new-password"}).status_code == HTTP_OK
     assert remote.credentials.check("a-new-password")
     with client_for(core, tmp_path, remote, REMOTE) as c:
-        c.post("/login", data={"password": "a-new-password"})
+        c.post("/login", data={"name": NAME, "password": "a-new-password"})
         assert c.get("/api/remote").json()["local"] is False
         assert c.put("/api/remote", json={"enabled": False}).status_code == HTTP_FORBIDDEN
         assert c.delete("/api/remote/password").status_code == HTTP_FORBIDDEN
@@ -208,7 +209,7 @@ def test_sign_in_expires(core, tmp_path, remote, monkeypatch):
     now = [1_000_000.0]
     monkeypatch.setattr(auth.time, "time", lambda: now[0])
     with client_for(core, tmp_path, remote, REMOTE) as c:
-        ok = c.post("/login", data={"password": PASSWORD})
+        ok = c.post("/login", data={"name": NAME, "password": PASSWORD})
         assert f"Max-Age={int(SESSION_HOURS * SECONDS_PER_HOUR)}" in ok.headers["set-cookie"]
         assert c.get("/api/status").status_code == HTTP_OK
         now[0] += SESSION_HOURS * SECONDS_PER_HOUR + 1
@@ -227,7 +228,7 @@ def test_sign_out_all_and_device_count(core, tmp_path, remote):
     """Signed-in devices are counted; "sign out all" ends their sign-in, the password stays."""
     with client_for(core, tmp_path, remote, REMOTE) as c, client_for(core, tmp_path, remote, LOCAL) as local:
         assert local.get("/api/remote").json()["clients"] == []
-        c.post("/login", data={"password": PASSWORD})
+        c.post("/login", data={"name": NAME, "password": PASSWORD})
         assert c.get("/api/status").status_code == HTTP_OK
         clients = local.get("/api/remote").json()["clients"]
         assert [x["address"] for x in clients] == [REMOTE[0]]
@@ -240,8 +241,57 @@ def test_sign_out_all_and_device_count(core, tmp_path, remote):
 def test_sign_out_removes_the_device(core, tmp_path, remote):
     """/logout ends the cookie on the device and removes it from the count."""
     with client_for(core, tmp_path, remote, REMOTE) as c:
-        c.post("/login", data={"password": PASSWORD})
+        c.post("/login", data={"name": NAME, "password": PASSWORD})
         c.get("/api/status")
         assert remote.clients.active()
         c.get("/logout")
         assert not remote.clients.active()
+
+
+def test_sign_in_needs_a_name_and_shows_it(core, tmp_path, remote):
+    """The sign-in page asks for a name; the device list shows it next to the address."""
+    with client_for(core, tmp_path, remote, REMOTE) as c, client_for(core, tmp_path, remote, LOCAL) as local:
+        assert 'name="name"' in c.get("/").text
+        missing = c.post("/login", data={"name": "  ", "password": PASSWORD})
+        assert missing.status_code == HTTP_UNAUTHORIZED and "Enter your name" in missing.text
+        c.post("/login", data={"name": "  Anna\n (lab PC) ", "password": PASSWORD})
+        assert c.get("/api/status").status_code == HTTP_OK
+        [client] = local.get("/api/remote").json()["clients"]
+        assert (client["name"], client["address"]) == (NAME, REMOTE[0])
+        assert client["id"]
+        wrong = c.post("/login", data={"name": "<b>Bob</b>", "password": "nope"})
+        assert "&lt;b&gt;Bob&lt;/b&gt;" in wrong.text and "<b>Bob</b>" not in wrong.text   # kept, escaped
+
+
+def test_name_cannot_be_changed_in_the_cookie(remote):
+    """The name is signed: a cookie with another name is no sign-in."""
+    cookie, _ = remote.credentials.new_session(NAME)
+    assert remote.credentials.session_info(cookie)["name"] == NAME
+    sid, expires, _name, signature = cookie.split(".")
+    forged = ".".join([sid, expires, auth._encode_name("Admin"), signature])  # noqa: SLF001
+    assert remote.credentials.session_info(forged) is None
+    assert auth.clean_name("x" * 100) == "x" * auth.MAX_NAME_LENGTH
+
+
+def test_sign_out_one_device(core, tmp_path, remote):
+    """One device can be signed out; the others stay signed in, also after a restart of pyX2Cscope."""
+    other = ("192.168.1.21", 50000)
+    with client_for(core, tmp_path, remote, REMOTE) as anna, client_for(core, tmp_path, remote, other) as bob, \
+            client_for(core, tmp_path, remote, LOCAL) as local:
+        anna.post("/login", data={"name": "Anna", "password": PASSWORD})
+        bob.post("/login", data={"name": "Bob", "password": PASSWORD})
+        anna.get("/api/status")
+        bob.get("/api/status")
+        clients = {c["name"]: c["id"] for c in local.get("/api/remote").json()["clients"]}
+        assert anna.post("/api/remote/signout", json={"id": clients["Bob"]}).status_code == HTTP_FORBIDDEN
+        left = local.post("/api/remote/signout", json={"id": clients["Bob"]}).json()["clients"]
+        assert [c["name"] for c in left] == ["Anna"]
+        assert bob.get("/api/status").status_code == HTTP_UNAUTHORIZED
+        assert anna.get("/api/status").status_code == HTTP_OK
+        # the live connection of the signed-out device closes afterwards: it must not come back in the list
+        bob_session = {"id": clients["Bob"], "expires": 2_000_000_000, "name": "Bob"}
+        remote.clients.socket(bob_session, other[0], "", -1)
+        assert [c["name"] for c in remote.clients.active()] == ["Anna"]
+        restarted = auth.Credentials(remote.credentials.folder)
+        assert restarted.session_info(bob.cookies[auth.COOKIE_NAME]) is None
+        assert restarted.session_info(anna.cookies[auth.COOKIE_NAME]) is not None

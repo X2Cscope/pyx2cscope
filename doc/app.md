@@ -54,17 +54,20 @@ The Settings view lists the addresses for other devices, IP addresses first beca
 resolve host names. The **QR code** button of an address shows a code that a phone in the same network
 can scan; it then asks for the password.
 
-- **Browser**: enter the password on the sign-in page. The browser then keeps a session cookie (HttpOnly,
+- **Browser**: enter your name and the password on the sign-in page. The name is a nickname shown on the
+  computer that runs pyX2Cscope, so it can tell the devices apart; there are no user accounts and nothing is
+  logged. The browser then keeps a session cookie (HttpOnly,
   SameSite=Strict) for the **sign-in duration** set in Settings (12 hours by default, 1 hour to 30
   days). Afterwards the device asks for the password again, and an open live connection is closed.
   `/logout` signs out (the Settings view of a signed-in device has a **Sign out** link).
-- **Programs**: `POST /login` with the form field `password`, then send the returned cookie with every
+- **Programs**: `POST /login` with the form fields `name` and `password`, then send the returned cookie with every
   request.
 
 While devices of other computers are signed in, the top bar of the computer that runs pyX2Cscope shows
-**n remote devices** (only there, and only then). Settings lists them with address, browser, sign-in
-time, expiry and whether a live connection is open; **Sign out all devices** ends every sign-in at once
-and keeps the password. Changing the password also signs every device out. A second factor (2FA) is not
+**n remote devices** (only there, and only then). Settings lists them with name, address, browser,
+sign-in time, expiry and whether a live connection is open. **Sign out** in a row ends the sign-in of that
+device only (also after a restart of pyX2Cscope); **Sign out all devices** ends every sign-in at once. Both
+keep the password. Changing the password also signs every device out. A second factor (2FA) is not
 implemented; the password, the expiry and the sign-out are the protection, so use the access from other
 computers only in a trusted network.
 

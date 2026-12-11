@@ -19,6 +19,7 @@
   import { NAVIGATION_TOUR } from "../lib/tours";
   import { DOCS_URL, ISSUES_URL, newIssueUrl, openExternal, RELEASES_URL, REPO_URL } from "../lib/links";
   import { app, applyTheme, theme, toast } from "../lib/state.svelte";
+  import type { RemoteClient } from "../lib/types";
 
   let frequency = $state(20000);
   let port = $state(5000);
@@ -115,6 +116,20 @@
     try {
       app.remote = await api.post("/api/remote/signout");
       toast("All devices were signed out", "success");
+    } catch (e) {
+      toast(errorText(e), "error");
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function signOutDevice(c: RemoteClient) {
+    const who = c.name ? `${c.name} (${c.address})` : c.address;
+    if (!confirm(`Sign out ${who}? The device needs the password again; the other devices stay signed in.`)) return;
+    busy = true;
+    try {
+      app.remote = await api.post("/api/remote/signout", { id: c.id });
+      toast(`${who} was signed out`, "success");
     } catch (e) {
       toast(errorText(e), "error");
     } finally {
@@ -330,15 +345,18 @@
           {#if remote.clients.length}<button class="danger small" disabled={busy} onclick={signOutAll}>Sign out all devices</button>{/if}</div>
         {#if remote.clients.length}
           <table class="clients">
-            <thead><tr><th>Address</th><th>Device</th><th>Signed in</th><th>Expires</th><th></th></tr></thead>
+            <thead><tr><th>Name</th><th>Address</th><th>Device</th><th>Signed in</th><th>Expires</th><th></th><th></th></tr></thead>
             <tbody>
-              {#each remote.clients as c (c.address + c.since)}
+              {#each remote.clients as c (c.id)}
                 <tr>
+                  <td>{#if c.name}{c.name}{:else}<span class="dim">no name</span>{/if}</td>
                   <td class="mono">{c.address}</td>
                   <td class="dim small" title={c.agent}>{deviceName(c.agent)}</td>
                   <td class="small">{clock(c.since)}</td>
                   <td class="small">{clock(c.expires)}</td>
                   <td>{#if c.connected}<span class="badge ok"><span class="dot"></span>live</span>{:else}<span class="badge">idle</span>{/if}</td>
+                  <td>{#if local}<button class="small" disabled={busy} onclick={() => signOutDevice(c)}
+                    title="Sign out only this device">Sign out</button>{/if}</td>
                 </tr>
               {/each}
             </tbody>

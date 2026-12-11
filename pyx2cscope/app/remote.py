@@ -122,7 +122,9 @@ class RemoteAccess:
             "password_set": self.credentials.password_set, "main_is_external": self.main_is_external,
             "urls": [f"http://{name}:{port}/" for name in network_addresses()] if external else [],
             "session_hours": self.credentials.session_hours,
-            "clients": [{k: c[k] for k in ("address", "agent", "since", "last_seen", "expires", "connected")}
+            # "id" names the sign-in for "sign out this device"; without the signature it is no cookie
+            "clients": [{k: c[k] for k in ("id", "name", "address", "agent", "since", "last_seen", "expires",
+                                           "connected")}
                         for c in self.clients.active()],
         }
 

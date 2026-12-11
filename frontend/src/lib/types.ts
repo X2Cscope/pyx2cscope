@@ -238,6 +238,10 @@ export interface RemoteStatus {
 }
 
 export interface RemoteClient {
+  /** Id of the sign-in, for signing out this device. */
+  id: string;
+  /** Name given at sign-in (a nickname, shown next to the address). */
+  name: string;
   address: string;
   agent: string;
   since: number;
