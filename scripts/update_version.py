@@ -24,9 +24,9 @@ def update_version():
     # Update __init__.py
     init_content = init_path.read_text(encoding="utf-8")
 
-    # Update version in docstring
+    # Update version in docstring (the whole version, also a pre-release such as 1.0.0rc1)
     init_content = re.sub(
-        r'Version:\s*\d+\.\d+\.\d+',
+        r'Version:\s*\S+',
         f'Version: {version}',
         init_content
     )
