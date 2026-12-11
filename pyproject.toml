@@ -15,7 +15,7 @@ authors = [
   {name = "Christoph Baumgartner"},
   {name = "Mark Wendler"},
 ]
-# Core library only: pip install pyx2cscope. The GUIs and plotting are optional extras below.
+# Core library only: pip install pyx2cscope. The app and plotting are optional extras below.
 dependencies = [
   "pyserial>=3.5,<4.0",
   "python-can>=4.0.0,<5.0.0",
@@ -25,16 +25,12 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Desktop GUI: pyx2cscope
-qt = [
-  "PyQt5>=5.15.9,<6.0.0",
-  "pyqtgraph>=0.13.7,<0.14.0",
+# The app (issue #165): pyx2cscope (window) / pyx2cscope -w (browsers)
+app = [
+  "fastapi>=0.110,<1.0",
+  "uvicorn>=0.29,<1.0",
   "numpy>=1.26.0,<3.0.0",
-]
-# Web GUI: pyx2cscope -w
-web = [
-  "flask>=3.0.3,<4.0.0",
-  "flask-socketio>=5.3.4,<6.0.0",
+  "pywebview>=5.0,<7.0",
 ]
 # Everything the scripts in pyx2cscope/examples need (plotting and data export)
 examples = [
@@ -42,33 +38,28 @@ examples = [
   "matplotlib>=3.7.2,<4.0.0",
   "pandas>=2.0.0,<4.0.0",
 ]
-# Both GUIs, as shipped in the standalone executable
-gui = ["pyx2cscope[qt,web]"]
 dev = [
-  "pyx2cscope[gui,examples]",
+  "pyx2cscope[app,examples]",
+  "httpx>=0.27",
   "pre-commit==4.3.0",
-  "pylint==3.1.0",
-  "pytest==8.1.1",
-  "pytest-mock==3.14.0",
-  "pytest-qt==4.4.0",
+  "pylint==4.0.9",
+  "pytest==9.0.3",
+  "pytest-mock==3.17.0",
   "ruff==0.4.4",
 ]
 docs = [
-  "astroid<4.0.0",
   "furo==2024.1.29",
   "myst-parser==2.0.0",
-  "sphinx==7.2.6",
-  "sphinx-autoapi==3.0.0",
+  "sphinx==7.4.7",
+  "sphinx-autoapi==3.9.0",
   "sphinx-rtd-theme==2.0.0",
 ]
 build = [
-  # The executable ships both GUIs (numpy comes with [qt]) and matplotlib for plotting in the
-  # Scripting tab. Other packages (pandas, scipy, ...) are added by users with --install.
-  "pyx2cscope[gui]",
-  "matplotlib>=3.7.2,<4.0.0",
+  # The Windows executable ships the app (numpy comes with it). Packages for scripts (matplotlib,
+  # pandas, scipy, ...) are added by users with pyX2Cscope.exe --install.
+  "pyx2cscope[app]",
   "build>=1.2.2",
   "pyinstaller>=6.11.0",
-  "requests==2.31.0",
   "twine>=5.1.1",
 ]
 
@@ -83,11 +74,9 @@ pyx2cscope = "pyx2cscope.__main__:main"
 [tool.setuptools.packages.find]
 include = ["pyx2cscope*"]
 
-# Non-Python files the GUIs need at runtime (icons, scripting help, web templates and static files)
+# Non-Python files the app needs at runtime: built frontend, icon, template of new scripts
 [tool.setuptools.package-data]
-"pyx2cscope.gui" = ["img/*"]
-"pyx2cscope.gui.resources" = ["*.md"]
-"pyx2cscope.gui.web" = ["templates/**/*", "static/**/*"]
+"pyx2cscope.app" = ["static/*", "static/assets/*", "img/*", "resources/*.py", "resources/demo/*"]
 
 [tool.ruff]
 line-length = 120
