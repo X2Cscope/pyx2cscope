@@ -1,21 +1,19 @@
 # -*- mode: python ; coding: utf-8 -*-
-# Created from command:
-#  pyinstaller --add-data pyx2cscope\gui\web\static:pyx2cscope\gui\web\static --add-data pyx2cscope\gui\web\templates:pyx2cscope\gui\web\templates --add-data pyx2cscope\gui\img:pyx2cscope\gui\img --name pyX2Cscope --icon pyx2cscope\gui\img\pyx2cscope.ico .\pyx2cscope\__main__.py
 
 a = Analysis(
     ['pyx2cscope\\__main__.py'],
-    pathex=[],
+    # The submodule folder mchplnet\ in the project root is an empty namespace package for the analysis,
+    # which hides an editable install of mchplnet: search the real package in the submodule first. On a
+    # release the submodule is the released mchplnet of the pin in pyproject.toml.
+    pathex=['mchplnet'],
     binaries=[],
     datas=[
-      ('pyx2cscope\\gui\\web\\static', 'pyx2cscope\\gui\\web\\static'),
-      ('pyx2cscope\\gui\\web\\templates', 'pyx2cscope\\gui\\web\\templates'),
-      ('pyx2cscope\\gui\\img', 'pyx2cscope\\gui\\img'),
-      ('pyx2cscope\\gui\\resources', 'pyx2cscope\\gui\\resources'),
+      # the app: built frontend, icon, template of new scripts
+      ('pyx2cscope\\app\\static', 'pyx2cscope\\app\\static'),
+      ('pyx2cscope\\app\\img', 'pyx2cscope\\app\\img'),
+      ('pyx2cscope\\app\\resources', 'pyx2cscope\\app\\resources'),
       ],
     hiddenimports=[
-      'engineio.async_drivers.threading',
-      'engineio.async_server',
-      'engineio.async_socket',
       'can',
       'can.interfaces',
       'can.interfaces.pcan',
@@ -23,6 +21,15 @@ a = Analysis(
       'can.interfaces.vector',
       'can.interfaces.virtual',
       'serial',
+      # the app: FastAPI/uvicorn backend, pywebview window (loaded lazily)
+      'pyx2cscope.app.server',
+      'pyx2cscope.app.launcher',
+      'uvicorn.logging',
+      'uvicorn.loops.auto',
+      'uvicorn.protocols.http.auto',
+      'uvicorn.protocols.websockets.auto',
+      'uvicorn.lifespan.on',
+      'webview',
       # stdlib modules excluded by PyInstaller but needed by user-installed packages
       'timeit',
       'doctest',
@@ -52,7 +59,8 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    # pywebview uses Edge WebView2 on Windows: its Qt and GTK back-ends are not needed (Qt adds ~100 MB)
+    excludes=['PyQt5', 'PyQt6', 'PySide2', 'PySide6', 'qtpy', 'gi'],
     noarchive=False,
     optimize=0,
 )
@@ -75,7 +83,7 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon=['pyx2cscope\\gui\\img\\pyx2cscope.ico'],
+    icon=['pyx2cscope\\app\\img\\pyx2cscope.ico'],
 )
 
 coll = COLLECT(
