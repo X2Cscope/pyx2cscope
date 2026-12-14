@@ -1,11 +1,11 @@
 """This module contains the pyx2cscope package.
 
-Version: 1.0.0rc1
+Version: 1.0.0rc2
 """
 
 import logging
 
-__version__ = "1.0.0rc1"
+__version__ = "1.0.0rc2"
 
 def set_logger(
     level: int = logging.ERROR,

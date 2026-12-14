@@ -52,6 +52,16 @@ the app to browsers without a window (see :doc:`cli`). Packages for scripts, suc
 ``pyX2Cscope.exe --install matplotlib --with-deps`` (see :ref:`installing-extra-libraries`). The app
 offers updates of the executable itself.
 
+At the first start Windows may ask:
+
+- **"Windows protected your PC"** (SmartScreen): the executable is not signed. Choose **More info**, then
+  **Run anyway**.
+- **Windows Firewall** asks whether pyX2Cscope may use the network only when **Allow access from other
+  computers** is on (Settings view). Allow it for private networks if phones or other computers should
+  connect; the window on this computer works without it.
+
+If the window cannot open, pyX2Cscope says why and opens the app in the default browser instead.
+
 Linux and other systems use pip; there is no executable for them.
 
 Linux
