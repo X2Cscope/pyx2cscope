@@ -91,7 +91,7 @@ class Variable:
             bytes_data = self._get_value_raw(index=idx)
             return self.bytes_to_value(bytes_data)
         except Exception as e:
-            logging.error(e)
+            logging.error("reading %s[%s]: %s", self.info.name, item, e)
 
     def __setitem__(self, key, value):
         """Set the value regarding an indexed address from the variable's base address.
@@ -187,7 +187,8 @@ class Variable:
                     return self._get_bit_value(value)
                 return value
         except Exception as e:
-            logging.error(e)
+            # one message with the real cause (timeout, lost connection, ...) and the variable
+            logging.error("reading %s: %s", self.info.name, e)
             return None
 
     def _check_value_range(self, value: Number):
@@ -286,7 +287,7 @@ class Variable:
         """
         return True if self.info.array_size > 0 else False
 
-    def _get_value_raw(self, index=0) -> bytearray | None:
+    def _get_value_raw(self, index=0) -> bytearray:
         """Ask LNet and get the raw "bytearray" value from the hardware.
 
         Subclasses will handle the conversion to the real value.
@@ -296,23 +297,21 @@ class Variable:
 
         Raises:
             ValueError: If the returned data length is not the expected length.
+            Exception: The error of the communication (e.g. TimeoutError); the callers log it once.
 
         Returns:
             bytearray: Raw data returned from LNet, must be reconstructed to the right value.
         """
-        try:
-            # Calculate relative address in case of array element
-            address = self.info.address + index * self.get_width()
-            # Ask LNet to get the value from the target
-            bytes_data = self.l_net.get_ram(address, self.get_width())
-            data_length = len(bytes_data)
-            if data_length > self.get_width():  # double check validity
-                raise ValueError(
-                    f"Expecting only {self.get_width()} bytes from LNET, but got {data_length}"
-                )
-            return bytes_data
-        except Exception as e:
-            logging.error(e)
+        # Calculate relative address in case of array element
+        address = self.info.address + index * self.get_width()
+        # Ask LNet to get the value from the target
+        bytes_data = self.l_net.get_ram(address, self.get_width())
+        data_length = len(bytes_data)
+        if data_length > self.get_width():  # double check validity
+            raise ValueError(
+                f"Expecting only {self.get_width()} bytes from LNET, but got {data_length}"
+            )
+        return bytes_data
 
     def _set_value_raw(self, bytes_data: bytes, index: int = 0) -> None:
         """Set the value of a variable in the microcontroller's RAM using raw bytes.

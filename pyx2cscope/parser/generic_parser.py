@@ -222,6 +222,10 @@ class GenericParser(ElfParser):
         Returns:
             int or None: The extracted address, or None if it couldn't be determined.
         """
+        if isinstance(expr_value, int):
+            # a location list (DW_FORM_data4/sec_offset): a local variable or parameter whose place changes
+            # while its function runs (register, stack). It has no fixed address, so it cannot be watched.
+            return None
         try:
             expression = self._get_expr_parser(structs).parse_expr(expr_value)
             for op in expression:
