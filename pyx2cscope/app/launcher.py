@@ -357,7 +357,9 @@ def window_backend_problem() -> Optional[str]:
     try:
         import clr  # noqa: F401 - pythonnet: loads the .NET runtime that the window of pywebview uses
     except Exception as exc:  # noqa: BLE001 - every failure means: no window
-        logging.exception("the window of pyX2Cscope cannot open: .NET (pythonnet) does not load")
+        # the message is enough; formatting the traceback of an ImportError fails on Python 3.15 when sys.path
+        # holds a file (traceback._find_incompatible_extension_module raises NotADirectoryError)
+        logging.error("the window of pyX2Cscope cannot open: .NET (pythonnet) does not load: %s", exc)
         return f".NET could not be loaded ({exc})"
     return None
 
