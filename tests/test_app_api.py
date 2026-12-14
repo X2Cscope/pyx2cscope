@@ -94,7 +94,13 @@ def test_connect_status_and_disconnect(connected, core):
     assert not FakeX2CScope.instances[-1].connected
 
 
-def test_connect_rejects_files_outside_the_roots(client, tmp_path):
+@pytest.fixture
+def other_computer(monkeypatch):
+    """Requests count as coming from another computer: only the shared folders may be used."""
+    monkeypatch.setattr("pyx2cscope.app.files.request_is_local", lambda: False)
+
+
+def test_connect_rejects_files_outside_the_roots(client, tmp_path, other_computer):
     """In remote mode only files in the shared folders can be used."""
     outside = os.path.join(os.path.dirname(str(tmp_path)), "other.elf")
     r = client.post("/api/connect", json={"elf_file": outside})
@@ -288,7 +294,7 @@ def test_script_stop_and_errors(connected, core, tmp_path):
     assert core.scripts.wait(WAIT_S) and core.scripts.exit_code == 1
 
 
-def test_files_browser_and_upload(client, tmp_path):
+def test_files_browser_and_upload(client, tmp_path, other_computer):
     """The file browser lists only the shared folders; uploads land in the upload folder."""
     (tmp_path / "a.elf").write_bytes(b"x")
     (tmp_path / "b.txt").write_text("x")
@@ -377,7 +383,7 @@ def test_reload_after_rebuild(connected, core, elf_file):
     assert core.device.connected
 
 
-def test_command_line_files_are_shared(tmp_path):
+def test_command_line_files_are_shared(tmp_path, other_computer):
     """An ELF given with -e outside the shared folders can be used (its folder is shared)."""
     from pyx2cscope.app import launcher
 
@@ -428,7 +434,7 @@ def test_dashboard_save_and_open(connected, core, tmp_path):
     assert connected.post("/api/dashboard/open", json={"path": str(other)}).status_code == HTTP_UNPROCESSABLE
 
 
-def test_script_folder_lists_python_files(connected, core, tmp_path):
+def test_script_folder_lists_python_files(connected, core, tmp_path, other_computer):
     """The scripts of the session script's folder are listed for the dropdown."""
     for name in ("b.py", "a.py", "notes.txt"):
         (tmp_path / name).write_text("print(1)\n")
