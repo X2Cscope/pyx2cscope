@@ -29,6 +29,8 @@
     down: "M12 5v14M5 12l7 7 7-7",
     lock: "M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4",
     unlock: "M6 11h12v10H6zM8 11V7a4 4 0 0 1 7.5-2",
+    // three faders: the controls of the dashboard can change the target (Read/write)
+    sliders: "M5 21v-7M5 10V3M12 21v-9M12 8V3M19 21v-5M19 12V3M2 14h6M9 8h6M16 16h6",
     history: "M3 12a9 9 0 1 0 2.6-6.4L3 8M3 3v5h5M12 7v5l3 2",
     undo: "M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3",
     edit: "M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z",

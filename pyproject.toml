@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pyx2cscope"
-version = "1.0.0rc1"
+version = "1.0.0rc2"
 description = "python implementation of X2Cscope"
 readme = "README.md"
 requires-python = ">=3.10,<3.16"
@@ -29,6 +29,8 @@ dependencies = [
 app = [
   "fastapi>=0.110,<1.0",
   "uvicorn>=0.29,<1.0",
+  # the live connection of the app (WebSocket): uvicorn has no WebSocket support without it
+  "websockets>=12.0",
   "numpy>=1.26.0,<3.0.0",
   "pywebview>=5.0,<7.0",
 ]

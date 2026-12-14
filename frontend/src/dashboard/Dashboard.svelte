@@ -2,7 +2,7 @@
   // Dashboard: its own page (/dashboard) on the same backend. Two layouts: a 12-column grid (also for
   // phones) or a free canvas in pixels (widgets on top of an SVG picture). Edit mode: add widgets from
   // the palette, select (click, Ctrl+click, drag a frame), move, resize, align, undo, copy and paste.
-  // Run mode is fixed and touch-friendly. Writes need Read/write (unlocked padlock).
+  // Run mode is fixed and touch-friendly. Writes need Read/write (the default; Read only shows values only).
   import { onMount } from "svelte";
   import FileBrowser from "../components/FileBrowser.svelte";
   import Icon from "../components/Icon.svelte";
@@ -668,17 +668,17 @@
 {#snippet accessSwitch(small: boolean)}
   <!-- Read only: the dashboard only shows values; Read/write: switches, sliders, knobs, buttons and scripts can write -->
   <div class="segmented access" class:small role="radiogroup" aria-label="Dashboard access">
-    <button class:on={!armed} onclick={() => setWritable(false)} disabled={!connected} role="radio" aria-checked={!armed}
-      title="Read only: the dashboard shows values, nothing is written to the target">
-      <Icon name="lock" size={small ? 15 : 17} /></button>
+    <button class="ro" class:on={!armed} onclick={() => setWritable(false)} disabled={!connected} role="radio" aria-checked={!armed}
+      title="Read only: the dashboard only shows values, nothing is written to the target">
+      <Icon name="eye" size={small ? 15 : 17} />{#if !small}<span>Read only</span>{/if}</button>
     <button class="rw" class:on={armed} onclick={() => setWritable(true)} disabled={!connected} role="radio" aria-checked={armed}
       title="Read/write: switches, sliders, knobs, buttons and script buttons can change the target (within the widget limits)">
-      <Icon name="unlock" size={small ? 15 : 17} /></button>
+      <Icon name="sliders" size={small ? 15 : 17} />{#if !small}<span>Read/write</span>{/if}</button>
   </div>
 {/snippet}
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="page" class:armed class:fullscreen onpointermove={() => fullscreen && showControls()}>
+<div class="page" class:readonly={connected && !armed} class:fullscreen onpointermove={() => fullscreen && showControls()}>
   {#if fullscreen}
     <!-- appears when the mouse moves or the screen is touched; Esc also leaves fullscreen -->
     <div class="fsbar row" class:visible={controlsVisible} onpointerenter={() => clearTimeout(hideTimer)}
@@ -900,17 +900,18 @@
     border-bottom: 1px solid var(--border);
   }
 
-  .page.armed .bar {
-    box-shadow: inset 0 -3px 0 var(--warn);
+  /* Read/write is the normal state; Read only (the exception, e.g. during a test) is marked blue */
+  .page.readonly .bar {
+    box-shadow: inset 0 -3px 0 var(--info);
   }
 
   .bar.hidden {
     display: none;
   }
 
-  /* fullscreen: only the widgets; an amber frame in Read/write, because the header is out of sight */
-  .page.fullscreen.armed {
-    box-shadow: inset 0 0 0 3px var(--warn);
+  /* fullscreen: only the widgets; a blue frame in Read only, because the header is out of sight */
+  .page.fullscreen.readonly {
+    box-shadow: inset 0 0 0 3px var(--info);
   }
 
   .fsbar {
@@ -987,15 +988,21 @@
   }
 
   .access button {
-    width: 40px;
+    gap: 6px;
+    padding: 0 10px;
+  }
+
+  .access.small button {
+    width: 36px;
     padding: 0;
   }
 
-  /* Read/write is amber when on: the dashboard can change the target */
-  .access .rw.on {
-    background: var(--warn);
-    border-color: var(--warn);
+  /* Read only is blue when on: nothing is written to the target */
+  .access .ro.on {
+    background: var(--info);
+    border-color: var(--info);
     color: #111;
+    box-shadow: none;
   }
 
   .access.small button {

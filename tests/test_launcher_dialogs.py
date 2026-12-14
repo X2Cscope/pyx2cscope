@@ -1,5 +1,8 @@
 """Native file dialogs of the desktop windows: each window shows its own, so it stays in front."""
 
+import logging
+import sys
+
 import pytest
 
 webview = pytest.importorskip("webview")
@@ -47,3 +50,30 @@ def test_main_window_dialog_and_cancel():
     assert window.calls[0][0] == webview.FileDialog.OPEN
     assert api.choose_file("delete", "elf") is None and len(window.calls) == 1
     assert launcher._DashboardWindowApi().choose_file("open", "any") is None   # no window yet
+
+
+def test_window_backend_problem_when_dotnet_does_not_load(monkeypatch):
+    """Without .NET (pythonnet) the window cannot open: the reason is returned, so the browser is used instead."""
+    monkeypatch.setattr(launcher.os, "name", "nt")
+    monkeypatch.setitem(sys.modules, "clr", None)          # import clr raises ImportError
+    assert "NET" in launcher.window_backend_problem()
+    monkeypatch.setattr(launcher.os, "name", "posix")
+    assert launcher.window_backend_problem() is None
+
+
+def test_websockets_is_an_app_requirement():
+    """The app requires a WebSocket library: uvicorn serves no WebSocket (the live connection) without a WebSocket library."""
+    from pyx2cscope.app import APP_REQUIREMENTS
+
+    assert "websockets" in APP_REQUIREMENTS
+
+
+def test_harmless_shutdown_message_is_hidden():
+    """The timeout message of uvicorn without cancelled requests is hidden; one that cancelled requests stays."""
+    def record(text):
+        return logging.LogRecord("uvicorn.error", logging.ERROR, __file__, 1, text, None, None)
+
+    hide = launcher._NothingCancelledFilter()  # noqa: SLF001
+    assert not hide.filter(record("Cancel 0 running task(s), timeout graceful shutdown exceeded"))
+    assert hide.filter(record("Cancel 2 running task(s), timeout graceful shutdown exceeded"))
+    assert hide.filter(record("something else"))

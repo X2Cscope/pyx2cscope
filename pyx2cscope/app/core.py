@@ -73,10 +73,12 @@ class AppCore:
         self.stream = StreamService(self.device)
         self.scripts = ScriptRunner(self.device)
         self.dashboard = DashboardService(self.device)
-        self.files = FileAccess(desktop, roots)
+        self.recent = sessions.RecentSessions(config_folder)
+        # shared with other computers: --root or the working folder, the Settings, the folders of the files in use
+        self.files = FileAccess(desktop, roots, self.recent.folder, in_use=lambda: [
+            self.device.params.elf_file, self.session_path, self.dashboard_path, self.script_path])
         self.dashboard.check_path = self.files.check
         self.dashboard_path = ""
-        self.recent = sessions.RecentSessions(config_folder)
         self.programmer = Programmer(self.bus, self.recent.folder)
         self.updater = Updater(self.recent.folder, lambda status: self.bus.publish("update", status))
         # restart after an update: set by the launcher (desktop window); None: the user restarts pyX2Cscope
@@ -439,7 +441,7 @@ class AppCore:
             raise ValueError(f"{path} is not a pyX2Cscope dashboard")
         missing = sessions.resolve_paths(data, path)
         resolve_widget_paths(data, os.path.dirname(path))
-        self.dashboard.disarm()
+        self.dashboard.arm()               # Read/write, with Restore counting from the opening
         self.dashboard.load(data)
         self.dashboard_path = path
         self.dashboard.mark_saved(path)

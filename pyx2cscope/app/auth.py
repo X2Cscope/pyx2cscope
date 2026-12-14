@@ -76,24 +76,28 @@ display:flex;flex-direction:column;gap:14px}}
 h1{{margin:0;font-size:19px}} p{{margin:0;color:#8b98a5;font-size:13px;line-height:1.45}}
 input{{height:36px;padding:0 10px;border:1px solid #2a3542;border-radius:6px;background:#0f1419;color:inherit}}
 button{{height:36px;border:0;border-radius:6px;background:#e2231a;color:#fff;font-weight:600;cursor:pointer}}
-.err{{color:#f85149}}
+.err{{color:#f85149}} label{{display:flex;flex-direction:column;gap:5px;font-size:13px}}
+.note{{font-size:12px}}
+@media (prefers-color-scheme: light){{body{{background:#f3f5f7;color:#1c2430}}form{{background:#fff;border-color:#d4dbe3}} p{{color:#5b6775}} input{{background:#fff;border-color:#c5cdd6}}}}
 </style></head><body>
 <form method="post" action="/login">
-<h1 style="display:flex;align-items:center;gap:10px"><img src="/logo.png" width="40" height="40" alt="">pyX2Cscope</h1>
+<h1 style="display:flex;align-items:center;gap:10px"><img src="/logo.png" width="40" height="40" alt="">Welcome to pyX2Cscope</h1>
 <p>{text}</p>
 {error}
 {fields}
 </form></body></html>"""
-LOGIN_FIELDS = """<input type="text" name="name" placeholder="Your name" value="{name}" maxlength="40" required
- autocomplete="nickname" title="Shown on the computer that runs pyX2Cscope, next to the address of this device">
-<input type="password" name="password" placeholder="Password" autocomplete="current-password" required>
+LOGIN_FIELDS = """<label>Your name<input type="text" name="name" placeholder="e.g. Anna or Lab PC 3" value="{name}"
+ maxlength="40" required autocomplete="nickname"{focus_name}></label>
+<label>Password<input type="password" name="password" placeholder="ask the person who runs pyX2Cscope"
+ autocomplete="current-password" required{focus_password}></label>
 <input type="hidden" name="next" value="{next}">
-<button type="submit">Sign in</button>"""
-TEXT_SIGN_IN = ("Sign in with your name and the password of this pyX2Cscope. The password is set in the Settings "
-                "view on the computer that runs it; your name is shown there next to the address of this device.")
-TEXT_NO_NAME = "Enter your name."
-TEXT_NO_PASSWORD = ("Access from other computers is not set up: set a password in the Settings view on the "
-                    "computer that runs pyX2Cscope (or run pyx2cscope --set-password there).")
+<button type="submit">Sign in</button>
+<p class="note">Your name is only shown to the person at the bench computer, so they know who is connected.</p>"""
+TEXT_SIGN_IN = "Enter your name and the password to connect to this bench."
+TEXT_NO_NAME = "Please enter your name."
+TEXT_WRONG_PASSWORD = "Wrong password. Ask the person at the bench computer for the right one."
+TEXT_NO_PASSWORD = ("Access from other computers is not set up on this pyX2Cscope yet. Set a password in Settings "
+                    "on the bench computer (or run pyx2cscope --set-password there).")
 
 
 def clean_name(name: Optional[str]) -> str:
@@ -627,8 +631,11 @@ class AccessControl:
 
     async def _login_page(self, send, next_path: str, error: str = "", name: str = ""):
         if self.credentials.password_set:
-            text, fields = TEXT_SIGN_IN, LOGIN_FIELDS.format(next=html.escape(next_path or "/"),
-                                                             name=html.escape(name))
+            # after a wrong password the name is filled in: the cursor goes to the password
+            fields = LOGIN_FIELDS.format(next=html.escape(next_path or "/"), name=html.escape(name),
+                                         focus_name="" if name else " autofocus",
+                                         focus_password=" autofocus" if name else "")
+            text = TEXT_SIGN_IN
         else:
             text, fields = TEXT_NO_PASSWORD, ""
         error_html = f'<p class="err">{html.escape(error)}</p>' if error else ""
@@ -671,5 +678,5 @@ class AccessControl:
             return
         logging.warning("wrong password from %s", (scope.get("client") or ("?",))[0])
         await loop.run_in_executor(None, self._sleep, FAILED_LOGIN_DELAY_S)
-        await self._login_page(send, next_path, error="Wrong password." if self.credentials.password_set else "",
+        await self._login_page(send, next_path, error=TEXT_WRONG_PASSWORD if self.credentials.password_set else "",
                                name=name)

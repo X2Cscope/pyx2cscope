@@ -2,9 +2,10 @@
   // Settings: time base, theme, and access from other computers (password, external listener, QR code).
   import Icon from "../components/Icon.svelte";
   import Modal from "../components/Modal.svelte";
+  import SettingsSection from "../components/SettingsSection.svelte";
   import QrCode from "../components/QrCode.svelte";
   import { api, errorText } from "../lib/api";
-  import { pickFile } from "../lib/files.svelte";
+  import { pickFile, pickFolder } from "../lib/files.svelte";
   import { startTour } from "../lib/tour.svelte";
   import { installUpdate, restartApp, updateSettings } from "../components/UpdateDialog.svelte";
 
@@ -110,6 +111,47 @@
     }
   }
 
+  // folders other computers may use (the folders of Settings can be changed on this computer only)
+  type SharedFolder = { path: string; source: "start" | "settings" | "in use" };
+  let shared = $state<SharedFolder[]>([]);
+  let newFolder = $state("");
+  const savedFolders = $derived(shared.filter((f) => f.source === "settings").map((f) => f.path));
+
+  async function loadShared() {
+    try {
+      shared = (await api.get<{ folders: SharedFolder[] }>("/api/files/shared")).folders;
+    } catch (e) {
+      toast(errorText(e), "error");
+    }
+  }
+
+  async function saveShared(folders: string[]) {
+    busy = true;
+    try {
+      shared = (await api.put<{ folders: SharedFolder[] }>("/api/files/shared", { folders })).folders;
+      return true;
+    } catch (e) {
+      toast(errorText(e), "error");
+      return false;
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function addFolder() {
+    const path = newFolder.trim();
+    if (path && (await saveShared([...savedFolders, path]))) newFolder = "";
+  }
+
+  async function browseFolder() {
+    const path = await pickFolder();
+    if (path) await saveShared([...savedFolders, path]);
+  }
+
+  $effect(() => {
+    if (remote) loadShared();
+  });
+
   async function signOutAll() {
     if (!confirm("Sign out every device of other computers? They need the password again; the password stays.")) return;
     busy = true;
@@ -177,8 +219,7 @@
 </script>
 
 <div class="page">
-  <section class="card col">
-    <h2>General</h2>
+  <SettingsSection id="general" title="General">
     <label class="field">X2Cscope_Update() call rate on the target (Hz) – time axis of scope and stream
       <div class="row">
         <input type="number" min="1" bind:value={frequency} onchange={saveFrequency} style="width:150px" />
@@ -191,11 +232,10 @@
         <button class:on={currentTheme === "light"} onclick={() => setTheme("light")}><Icon name="sun" size={14} /> Light</button>
       </div>
     </div>
-  </section>
+  </SettingsSection>
 
   {#if tools}
-    <section class="card col">
-      <h2>Programmer</h2>
+    <SettingsSection id="programmer" title="Programmer">
       <div class="dim">Tool that programs the HEX file into the target (Program panel of the Connect view).</div>
       <div class="field">Use
         <div class="segmented">
@@ -216,14 +256,13 @@
       {/each}
       <div class="dim small">Automatic uses the MPLAB CLI (<span class="mono">npm install -g @mplab/cli</span>), else ipecmd of
         the newest MPLAB X. Only the MPLAB CLI can list the connected programmers.</div>
-    </section>
+    </SettingsSection>
   {/if}
 
   {#if app.update}
     {@const u = app.update}
-    <section class="card col">
-      <div class="row"><h2 class="grow">Updates</h2>
-        <span class="dim">installed {u.current}{u.latest ? ` · newest ${u.latest}` : ""}</span></div>
+    <SettingsSection id="updates" title="Updates">
+      {#snippet extra()}<span class="dim">installed {u.current}{u.latest ? ` · newest ${u.latest}` : ""}</span>{/snippet}
       {#if u.kind === "dev"}
         <div class="dim small">This pyX2Cscope runs from a source checkout: it only reports new versions; update it with
           <span class="mono">git pull</span>.</div>
@@ -258,11 +297,11 @@
         {:else}Not checked yet.{/if}
         {#if u.kind === "pip"}Installs with pip into the Python that runs pyX2Cscope.{:else if u.kind === "exe"}The executable is updated when pyX2Cscope closes.{/if}
       </div>
-    </section>
+    </SettingsSection>
   {/if}
 
-  <section class="card col">
-    <div class="row"><h2 class="grow">Help and feedback</h2><span class="dim">pyX2Cscope {app.info?.version ?? ""}</span></div>
+  <SettingsSection id="help" title="Help and feedback">
+    {#snippet extra()}<span class="dim">pyX2Cscope {app.info?.version ?? ""}</span>{/snippet}
     <div class="row wrap">
       <button onclick={() => openExternal(DOCS_URL)}><Icon name="file" size={14} /> Documentation</button>
       <button onclick={() => openExternal(REPO_URL)}><Icon name="code" size={14} /> pyX2Cscope on GitHub</button>
@@ -273,17 +312,16 @@
     </div>
     <div class="dim small">Something missing or not working? <b>Report an issue</b> opens a new GitHub issue with the
       version and the system already filled in (you need a GitHub account).</div>
-  </section>
+  </SettingsSection>
 
-  <section class="card col">
-    <div class="row">
-      <h2 class="grow">Access from other computers</h2>
+  <SettingsSection id="remote" title="Access from other computers">
+    {#snippet extra()}
       {#if external}
         <span class="badge ok"><span class="dot"></span>on</span>
       {:else}
         <span class="badge"><span class="dot"></span>off</span>
       {/if}
-    </div>
+    {/snippet}
     <div class="dim">Phones, tablets and other computers in your network can open pyX2Cscope and sign in with a password.
       Anyone with the password can write target variables and run Python scripts on this computer.</div>
 
@@ -341,6 +379,30 @@
         <div class="dim small">Afterwards the device asks for the password again, and its live connection is closed. Applies to new
           sign-ins.</div>
 
+        <h3>Shared folders</h3>
+        <div class="dim small">Other computers see only these folders in the file browser (not the home folder). The
+          folders of the files in use (ELF file, session, dashboard, script) are added by themselves.</div>
+        <table class="clients">
+          <tbody>
+            {#each shared as f (f.path)}
+              <tr>
+                <td class="mono">{f.path}</td>
+                <td class="dim">{f.source === "start" ? "start folder / --root" : f.source === "settings" ? "added here" : "file in use"}</td>
+                <td>{#if f.source === "settings" && local}<button class="small" disabled={busy}
+                  onclick={() => saveShared(savedFolders.filter((p) => p !== f.path))} title="Stop sharing this folder">Remove</button>{/if}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+        {#if local}
+          <div class="row wrap">
+            <input class="grow" bind:value={newFolder} placeholder="Folder to share, e.g. C:\work\bench"
+              onkeydown={(e) => e.key === "Enter" && addFolder()} />
+            <button disabled={busy || !newFolder.trim()} onclick={addFolder}>Add</button>
+            {#if app.info?.desktop}<button disabled={busy} onclick={browseFolder}>Browse…</button>{/if}
+          </div>
+        {/if}
+
         <div class="row"><h3 class="grow">Signed-in devices</h3>
           {#if remote.clients.length}<button class="danger small" disabled={busy} onclick={signOutAll}>Sign out all devices</button>{/if}</div>
         {#if remote.clients.length}
@@ -366,7 +428,7 @@
         {/if}
       {/if}
     {/if}
-  </section>
+  </SettingsSection>
 </div>
 
 {#if qrUrl}
@@ -389,10 +451,6 @@
     flex-direction: column;
     gap: 16px;
     max-width: 900px;
-  }
-
-  .card {
-    gap: 12px;
   }
 
   .wrap {

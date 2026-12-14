@@ -1,9 +1,10 @@
 """Dashboard: widgets on target variables, with the write safety in the backend.
 
-- Writes are only accepted while the dashboard is **armed** ("Read/write" in the GUI; disarmed is "Read only").
+- Writes are only accepted while the dashboard is **armed** ("Read/write" in the GUI, the default; disarmed is
+  "Read only", which the user can switch on to protect the target).
 - Every widget can have limits (min/max); values outside are rejected, not clamped.
 - Writes can be **ramped**: the value moves to the target at ``ramp_rate`` units per second.
-- **Restore** writes back every value changed since arming and disarms.
+- **Restore** writes back every value changed since arming (or since the dashboard was opened).
 
 The widget values are polled in their own thread (topic ``dashboard_values``), independent of the watch list.
 
@@ -141,7 +142,7 @@ class DashboardService:
     """Widgets, arming, ramped writes and restore."""
 
     def __init__(self, device: Device):
-        """Create an empty, disarmed dashboard.
+        """Create an empty dashboard in Read/write (armed).
 
         Args:
             device: The target connection.
@@ -156,7 +157,7 @@ class DashboardService:
         self._saved_key = ""
         # checks the CSV file of a logger (the shared folders of the app); set by the app
         self.check_path: Callable[[str], str] = lambda p: p
-        self.armed = False
+        self.armed = True              # Read/write by default; Read only is the choice of the user
         self.originals: Dict[str, Any] = {}      # "sfr:name" -> value before the first write since arming
         self._ramps: Dict[str, threading.Event] = {}
         self._lock = threading.RLock()
@@ -434,7 +435,6 @@ class DashboardService:
                 self.device.bus.publish("error", {"source": "dashboard", "message": f"restore {name}: {e}"})
         with self._lock:
             self.originals = {}
-            self.armed = False
         self._publish()
         return restored
 
@@ -442,7 +442,6 @@ class DashboardService:
         with self._lock:
             for cancel in self._ramps.values():
                 cancel.set()
-            self.armed = False
 
     # ------------------------------------------------------------------ polling
 

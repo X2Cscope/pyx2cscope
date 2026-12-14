@@ -21,12 +21,14 @@ WEBVIEW_STORAGE = "webview"
 SERVER_START_TIMEOUT_S = 15.0
 WINDOW_TITLE = f"pyX2Cscope {pyx2cscope.__version__}"
 GRACEFUL_SHUTDOWN_S = 2         # open connections (WebSockets) may delay the web server stop this long
+DESKTOP_GRACEFUL_SHUTDOWN_S = 0.5   # the window is closed and the app stopped: nothing to wait for
 SHUTDOWN_STEP_S = 5.0           # longest wait for one shutdown step after the window closed
 REMOTE_PROBE_TIMEOUT_S = 3.0
 MAX_TCP_PORT = 65536
 WINDOW_SIZE = (1400, 900)
 DASHBOARD_WINDOW_SIZE = (1100, 800)
 MIN_WINDOW_SIZE = (900, 600)
+_MB_ICONWARNING = 0x30
 
 
 def require(desktop: bool):
@@ -51,6 +53,18 @@ class _ConnectionResetFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         exc = record.exc_info[1] if record.exc_info else None
         return not isinstance(exc, ConnectionResetError)
+
+
+class _NothingCancelledFilter(logging.Filter):
+    """Hide uvicorn's "Cancel 0 running task(s), timeout graceful shutdown exceeded" (nothing was cancelled).
+
+    On Windows the sockets of the closed window can take a moment to close; uvicorn then logs this error
+    after its graceful timeout although no request is running. Cancelled requests (more than 0) are kept.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return not (record.getMessage().startswith("Cancel 0 running task(s)")
+                    and "graceful shutdown" in record.getMessage())
 
 
 def _free_port(host: str, preferred: int = 0) -> int:
@@ -160,7 +174,7 @@ def run_server(host: str = "localhost", port: int = 5000, roots: Optional[Sequen
     Args:
         host: Address to listen on; ``0.0.0.0`` accepts other computers, which sign in with the password.
         port: TCP port.
-        roots: Folders the file browser shares (default: home and working folder).
+        roots: Folders the file browser shares with other computers (default: the working folder).
         elf: Variable file to load at start.
         serial_port: Serial port to connect at start (with ``elf``).
         session: Session file to open (and connect) at start.
@@ -188,7 +202,9 @@ def run_server(host: str = "localhost", port: int = 5000, roots: Optional[Sequen
     sys.stdout.flush()   # stdout of a service is a pipe (journal)
     if open_browser:
         threading.Timer(1.0, webbrowser.open, args=(url,)).start()
-    uvicorn.run(app, host=host, port=port, log_level="warning")
+    logging.getLogger("uvicorn.error").addFilter(_NothingCancelledFilter())
+    # Ctrl+C: open browsers (WebSockets) may delay the stop GRACEFUL_SHUTDOWN_S
+    uvicorn.run(app, host=host, port=port, log_level="warning", timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_S)
 
 
 def set_password_interactive() -> int:
@@ -279,13 +295,14 @@ def run_desktop(elf: Optional[str] = None, serial_port: Optional[str] = None, se
     from pyx2cscope.app.server import create_app
 
     logging.getLogger("asyncio").addFilter(_ConnectionResetFilter())
+    logging.getLogger("uvicorn.error").addFilter(_NothingCancelledFilter())
     _windows_app_id()              # before the first window: the taskbar groups pyX2Cscope apart from Python
     core = _make_core(True, None, demo)
     port = _free_port(DESKTOP_HOST, DESKTOP_PORT)
     remote = _remote(DESKTOP_HOST, port)
     app = create_app(core, restore_last=not (session or elf or demo), remote=remote)
     server = uvicorn.Server(uvicorn.Config(app, host=DESKTOP_HOST, port=port, log_level="warning",
-                                           timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_S))
+                                           timeout_graceful_shutdown=DESKTOP_GRACEFUL_SHUTDOWN_S))
     thread = threading.Thread(target=server.run, name="pyx2cscope-server", daemon=True)
     thread.start()
     deadline = time.monotonic() + SERVER_START_TIMEOUT_S
@@ -299,6 +316,14 @@ def run_desktop(elf: Optional[str] = None, serial_port: Optional[str] = None, se
     core.restart = lambda: [w.destroy() for w in list(webview.windows)]
 
     base = f"http://{DESKTOP_HOST}:{port}"
+    problem = window_backend_problem()
+    if problem:
+        # without a window the app would end at once without a word: use the browser instead
+        try:
+            _browser_instead(f"{base}/dashboard" if dashboard else f"{base}/", problem)
+        finally:
+            _shutdown_desktop(core, remote, server, thread)
+        return
     window_ref: List[Any] = []
     if dashboard:
         window = _dashboard_window(base)
@@ -318,6 +343,40 @@ def run_desktop(elf: Optional[str] = None, serial_port: Optional[str] = None, se
         webview.start(debug=debug, private_mode=False, storage_path=storage, icon=icon)
     finally:
         _shutdown_desktop(core, remote, server, thread)
+
+
+def window_backend_problem() -> Optional[str]:
+    """Return why the desktop window cannot open, or None if it can.
+
+    On Windows pywebview needs .NET (pythonnet): if it cannot load, pywebview returns at once without a
+    window. A known cause is a copy of the executable that Windows blocks as downloaded from the internet
+    (mark of the web), without the ``pyX2Cscope.exe.config`` that the build puts next to the executable.
+    """
+    if os.name != "nt":
+        return None
+    try:
+        import clr  # noqa: F401 - pythonnet: loads the .NET runtime that the window of pywebview uses
+    except Exception as exc:  # noqa: BLE001 - every failure means: no window
+        # the message is enough; formatting the traceback of an ImportError fails on Python 3.15 when sys.path
+        # holds a file (traceback._find_incompatible_extension_module raises NotADirectoryError)
+        logging.error("the window of pyX2Cscope cannot open: .NET (pythonnet) does not load: %s", exc)
+        return f".NET could not be loaded ({exc})"
+    return None
+
+
+def _browser_instead(url: str, problem: str):
+    """Open the app in the default browser and keep it running until the user closes the message."""
+    webbrowser.open(url)
+    text = (f"The pyX2Cscope window could not open: {problem}\n\n"
+            f"pyX2Cscope runs in your web browser instead: {url}\n\n"
+            "Close this message to stop pyX2Cscope.")
+    if os.name == "nt":
+        import ctypes
+
+        ctypes.windll.user32.MessageBoxW(None, text, WINDOW_TITLE, _MB_ICONWARNING)
+    else:
+        print(text)
+        input("Press Enter to stop pyX2Cscope.")
 
 
 def _shutdown_desktop(core, remote, server, thread: threading.Thread):

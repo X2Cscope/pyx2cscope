@@ -10,7 +10,7 @@ Install it with ``pip install "pyx2cscope[app]"``. The core modules of pyX2Cscop
 import importlib.util
 
 # Import names of the packages the application needs (installed by the extra [app])
-APP_REQUIREMENTS = ("fastapi", "uvicorn", "numpy")
+APP_REQUIREMENTS = ("fastapi", "uvicorn", "websockets", "numpy")   # websockets: the live connection
 # Only needed for the desktop window (pywebview); the browser mode runs without it
 DESKTOP_REQUIREMENTS = ("webview",)
 

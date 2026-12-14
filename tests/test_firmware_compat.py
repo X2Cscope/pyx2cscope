@@ -37,6 +37,7 @@ WRITABLE_TEST = 1234
 BITFIELD_TEST = 5
 TRIGGER_DELAY = 50
 TRIGGER_MARGIN = 5
+TRIGGER_ATTEMPTS = 8
 FIRST_STREAMING_LIBRARY = (3, 3)   # X2Cscope library version with scope streaming
 
 pytestmark = pytest.mark.skipif(
@@ -164,8 +165,14 @@ def test_triggered_capture(sim):
     scope.set_sample_time(1)
     scope.set_scope_trigger(TriggerConfig(sine, trigger_level=0, trigger_mode=1,
                                           trigger_delay=TRIGGER_DELAY, trigger_edge=1))
-    scope.request_scope_data()
-    data = _wait_capture(scope)
+    # If the edge comes before the pre-trigger samples are stored (within the first TRIGGER_DELAY samples
+    # of a 200-sample sine period), the library does not wait: that part still holds the previous capture.
+    # This happens by chance in about 1 of 4 captures; a wrong rotation would fail every attempt.
+    for _ in range(TRIGGER_ATTEMPTS):
+        scope.request_scope_data()
+        data = _wait_capture(scope)
+        if _consecutive(data["simCounter16"]):
+            break
     scope.reset_scope_trigger()
     values = data["simSineQ15"]
     assert _consecutive(data["simCounter16"])

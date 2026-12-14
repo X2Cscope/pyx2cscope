@@ -339,10 +339,12 @@ def test_session_reports_missing_files(client, tmp_path):
 
 
 def test_dashboard_arm_limits_ramp_restore(connected, core):
-    """Writes need arming, respect limits, ramp, and Restore writes the original values back."""
+    """Read/write by default; Read only refuses writes; limits, ramp, and Restore writes the original values back."""
     widget = connected.post("/api/dashboard/widgets", json={"name": "speed", "minimum": 0, "maximum": 500,
                                                             "ramp_rate": RAMP_RATE}).json()
     write = {"id": widget["id"], "value": NEW_SPEED}
+    assert connected.get("/api/dashboard").json()["armed"] is True
+    connected.post("/api/dashboard/disarm")
     assert connected.post("/api/dashboard/write", json=write).status_code == HTTP_CONFLICT
     connected.post("/api/dashboard/arm")
     assert connected.post("/api/dashboard/write", json={**write, "value": 600}).status_code == HTTP_UNPROCESSABLE
@@ -351,7 +353,7 @@ def test_dashboard_arm_limits_ramp_restore(connected, core):
     assert wait_for(lambda: fake.memory["speed"] == NEW_SPEED)
     assert len(fake.writes) > 1 and fake.writes[0][1] < NEW_SPEED   # intermediate values
     state = connected.post("/api/dashboard/restore").json()
-    assert state["restored"] == ["speed"] and state["armed"] is False
+    assert state["restored"] == ["speed"] and state["armed"] is True and state["changed"] == []
     assert fake.memory["speed"] == SPEED
 
 
@@ -413,14 +415,14 @@ def test_remote_clients_get_no_native_dialog_in_desktop_mode(tmp_path):
 
 
 def test_dashboard_save_and_open(connected, core, tmp_path):
-    """A dashboard layout is saved to its own file and loaded again (disarmed)."""
+    """A dashboard layout is saved to its own file and loaded again (in Read/write, nothing changed yet)."""
     connected.post("/api/dashboard/widgets", json={"name": "speed", "maximum": 500, "ramp_rate": 10, "label": "Speed"})
     path = connected.post("/api/dashboard/save", json={"path": str(tmp_path / "bench")}).json()["path"]
     assert path.endswith(".x2cd.json")
     connected.put("/api/dashboard", json={"widgets": []})
-    connected.post("/api/dashboard/arm")
+    connected.post("/api/dashboard/disarm")
     state = connected.post("/api/dashboard/open", json={"path": path}).json()
-    assert [w["label"] for w in state["widgets"]] == ["Speed"] and state["armed"] is False
+    assert [w["label"] for w in state["widgets"]] == ["Speed"] and state["armed"] is True and state["changed"] == []
     other = tmp_path / "x.json"
     other.write_text("{}")
     assert connected.post("/api/dashboard/open", json={"path": str(other)}).status_code == HTTP_UNPROCESSABLE

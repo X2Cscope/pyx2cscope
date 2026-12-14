@@ -28,6 +28,8 @@ a = Analysis(
       'uvicorn.loops.auto',
       'uvicorn.protocols.http.auto',
       'uvicorn.protocols.websockets.auto',
+      'uvicorn.protocols.websockets.websockets_impl',      # the live connection (WebSocket)
+      'websockets',
       'uvicorn.lifespan.on',
       'webview',
       # stdlib modules excluded by PyInstaller but needed by user-installed packages
@@ -60,7 +62,10 @@ a = Analysis(
     hooksconfig={},
     runtime_hooks=[],
     # pywebview uses Edge WebView2 on Windows: its Qt and GTK back-ends are not needed (Qt adds ~100 MB)
-    excludes=['PyQt5', 'PyQt6', 'PySide2', 'PySide6', 'qtpy', 'gi'],
+    # matplotlib, pandas and scipy are packages for scripts (pyx2cscope[examples], in every development
+    # environment): not shipped, users add them with pyX2Cscope.exe --install, so a local build equals CI
+    excludes=['PyQt5', 'PyQt6', 'PySide2', 'PySide6', 'qtpy', 'gi', 'matplotlib', 'mpl_toolkits', 'pandas', 'scipy',
+              'PIL', 'tzdata'],              # PIL, tzdata: only pulled in by those packages (and pygments)
     noarchive=False,
     optimize=0,
 )

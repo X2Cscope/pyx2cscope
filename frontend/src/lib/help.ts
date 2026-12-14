@@ -73,7 +73,7 @@ export const HELP: HelpTopic[] = [
     id: "dashboard", title: "Dashboard", keywords: "dashboard widget read only read write arm restore ramp limit tablet",
     body: [
       "The dashboard opens in its own window or page (/dashboard). Edit places tiles, Run is for operating, also on tablets and phones.",
-      "Writes need Read/write (open padlock; the closed padlock only shows values). Limits reject values outside min/max, a ramp rate moves slowly to the new value, Restore (clock-arrow button, or the Restore button widget) writes back every value changed since Read/write was switched on.",
+      "A dashboard opens in Read/write (three faders): the controls write to the target. Read only (eye) only shows values and refuses writes. Limits reject values outside min/max, a ramp rate moves slowly to the new value, Restore (clock-arrow button, or the Restore button widget) writes back every value changed since the dashboard was opened.",
       "Save and Open (in Edit) keep dashboards in their own files.",
     ],
   },

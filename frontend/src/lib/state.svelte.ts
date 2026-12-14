@@ -183,8 +183,11 @@ export function formatDecimals(value: any, decimals = WATCH_DECIMALS): string {
   return String(Number(value.toFixed(decimals)));
 }
 
+/** The theme chosen in this browser (Settings, top bar), else the one of the system (light or dark). */
 export function theme(): "dark" | "light" {
-  return (localStorage.getItem("pyx2cscope-theme") as "dark" | "light") ?? "dark";
+  const chosen = localStorage.getItem("pyx2cscope-theme");
+  if (chosen === "dark" || chosen === "light") return chosen;
+  return matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
 }
 
 export function applyTheme(value: "dark" | "light") {
