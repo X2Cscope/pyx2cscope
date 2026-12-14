@@ -75,7 +75,8 @@ computers only in a trusted network.
 ### Shared folders
 
 Other computers only see the shared folders of the computer that runs pyX2Cscope, in the built-in file
-browser (ELF files, sessions, scripts, dashboards, uploads). The home folder is not shared. Shared are:
+browser (ELF files, sessions, scripts, dashboards, uploads). The home folder is not shared. On the computer
+that runs pyX2Cscope, the window and a browser (`-w`) use every file, like the user at the console. Shared are:
 
 - the folder pyX2Cscope was started in, or the folders of `--root`;
 - the folders added in **Settings → Access from other computers → Shared folders** (kept for the next start);

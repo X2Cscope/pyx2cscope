@@ -1,8 +1,8 @@
 """File access of the application. The backend opens and saves every file; the browser only shows paths.
 
 - Desktop (pywebview): native file dialogs, any path on this computer.
-- Remote (browser): a built-in file browser limited to the shared folders of the machine that runs
-  pyX2Cscope; uploads copy a file from the client into the upload folder (inside the first shared folder).
+- Browser: a built-in file browser. Other computers are limited to the shared folders of the machine that
+  runs pyX2Cscope (a browser on that machine uses every path); uploads copy a file from the client into the upload folder (inside the first shared folder).
 
 The shared folders are not the home folder (it holds every personal file). They are:
 
@@ -143,6 +143,15 @@ class FileAccess:
         """
         return self.desktop and request_is_local()
 
+    @property
+    def local(self) -> bool:
+        """True for requests of this computer (window or browser): every path, like the user at the console.
+
+        Such a client needs no password and can run scripts, so a folder limit would not protect anything.
+        The shared folders limit other computers only.
+        """
+        return request_is_local()
+
     def share_folder_of(self, path: str):
         """Share the folder of a file given on the command line (the user chose it at the console).
 
@@ -164,7 +173,7 @@ class FileAccess:
         Args:
             path: A file or folder path.
         """
-        if self.unrestricted:
+        if self.local:
             return True
         try:
             resolved = Path(path).expanduser().resolve()
@@ -198,8 +207,10 @@ class FileAccess:
             Dict: ``{"path", "parent", "entries": [{"name", "path", "dir", "size", "mtime"}]}``.
         """
         if not path:
+            # this computer also starts at the home folder; other computers only see the shared folders
+            starts = self.roots + ([Path.home()] if self.local and Path.home() not in self.roots else [])
             return {"path": "", "parent": None,
-                    "entries": [{"name": str(r), "path": str(r), "dir": True, "size": 0, "mtime": 0} for r in self.roots]}
+                    "entries": [{"name": str(r), "path": str(r), "dir": True, "size": 0, "mtime": 0} for r in starts]}
         folder = Path(self.check(path))
         if not folder.is_dir():
             raise NotADirectoryError(str(folder))

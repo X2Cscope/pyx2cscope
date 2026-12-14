@@ -307,7 +307,10 @@ def test_home_folder_is_not_shared_by_default(tmp_path, monkeypatch):
     monkeypatch.chdir(work)
     files = FileAccess(desktop=False, config_folder=str(tmp_path / "config"))
     assert files.roots == [work.resolve()]
+    monkeypatch.setattr("pyx2cscope.app.files.request_is_local", lambda: False)    # another computer
     assert not files.allowed(str(tmp_path / "other.elf"))
+    monkeypatch.setattr("pyx2cscope.app.files.request_is_local", lambda: True)     # this computer
+    assert files.allowed(str(tmp_path / "other.elf"))
 
 
 def test_shared_folders_of_settings_and_files_in_use(core, tmp_path, remote):
