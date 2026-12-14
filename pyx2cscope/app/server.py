@@ -255,6 +255,12 @@ class SessionSettings(BaseModel):
     hours: float
 
 
+class SharedFolders(BaseModel):
+    """The folders added in Settings for other computers (the whole list)."""
+
+    folders: List[str]
+
+
 class SignOutRequest(BaseModel):
     """Which device to sign out; without ``id`` every device of other computers."""
 
@@ -705,6 +711,21 @@ def _routes_files(app: FastAPI, core: AppCore):
         """List a folder for the built-in file browser (remote mode: only shared folders)."""
         return core.files.list_dir(path or None, kind)
 
+    @app.get("/api/files/shared", tags=["files"])
+    def shared_folders():
+        """The folders other computers may use: ``[{"path", "source"}]``, source start/settings/in use."""
+        return {"folders": core.files.shared()}
+
+    @app.put("/api/files/shared", tags=["files"])
+    def set_shared_folders(req: SharedFolders):
+        """Replace the folders added in Settings (kept for the next start; only from this computer)."""
+        _local_only()
+        try:
+            core.files.set_saved(req.folders)
+        except (NotADirectoryError, ValueError) as exc:
+            raise HTTPException(HTTP_BAD_REQUEST, str(exc)) from exc
+        return {"folders": core.files.shared()}
+
     @app.post("/api/files/dialog", tags=["files"])
     def file_dialog(req: FileDialog):
         """Show the native file dialog (desktop only); ``path`` is null if cancelled."""
@@ -980,6 +1001,3 @@ def _snapshot(core: AppCore) -> Dict[str, Any]:
     return snapshot
 
 
-def default_roots() -> List[str]:
-    """Return the folders shared in remote mode by default: the home folder and the working folder."""
-    return [os.path.expanduser("~"), os.getcwd()]

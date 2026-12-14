@@ -218,8 +218,9 @@ def build_parser() -> argparse.ArgumentParser:
         "--root",
         action="append",
         metavar="FOLDER",
-        help="Folder the built-in file browser shares with browsers (repeat for several). "
-        "Default: the home folder and the current folder. Use together with -w.",
+        help="Folder other computers may use in the built-in file browser (repeat for several). "
+        "Default: the current folder. More folders are added in Settings; the folders of the files in "
+        "use (ELF, session, dashboard, script) are shared too.",
     )
     parser.add_argument(
         "-v",

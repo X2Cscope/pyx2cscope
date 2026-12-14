@@ -10,7 +10,7 @@ hardware with `pyx2cscope --demo` (see {ref}`demo-dashboard`); the pictures on t
 |---|---|---|
 | Start | `pyx2cscope` | `pyx2cscope -w` (port 5000, `-wp` to change) |
 | Window | own window (pywebview) | any browser: `http://<host>:5000/` |
-| Files | native file dialogs, files of this computer | built-in file browser of the folders the server shares (`--root`, and the folders of `-e` and `--session`) |
+| Files | native file dialogs, files of this computer | built-in file browser of the shared folders only (see {ref}`app-shared-folders`) |
 | Dashboard | `pyx2cscope --dashboard`, or the **Dashboard** button | `http://<host>:5000/dashboard` |
 
 Browsers on other computers always get the built-in file browser, also when the app runs as a desktop
@@ -70,6 +70,21 @@ device only (also after a restart of pyX2Cscope); **Sign out all devices** ends 
 keep the password. Changing the password also signs every device out. A second factor (2FA) is not
 implemented; the password, the expiry and the sign-out are the protection, so use the access from other
 computers only in a trusted network.
+
+(app-shared-folders)=
+### Shared folders
+
+Other computers only see the shared folders of the computer that runs pyX2Cscope, in the built-in file
+browser (ELF files, sessions, scripts, dashboards, uploads). The home folder is not shared. Shared are:
+
+- the folder pyX2Cscope was started in, or the folders of `--root`;
+- the folders added in **Settings → Access from other computers → Shared folders** (kept for the next start);
+- the folders of the files in use: the ELF file of the connection, the session, the dashboard and the
+  script, and the files given on the command line (`-e`, `--session`, `--dashboard`).
+
+Settings lists them all with their source; only the computer that runs pyX2Cscope can add or remove the
+folders of Settings. A whole drive (e.g. `C:\`) cannot be added. Scripts run on that computer with its
+rights, so share folders and the password with care.
 
 For every client, also on the same computer:
 
@@ -234,7 +249,7 @@ to the board shows only the controls, with the same connection.
 - The pencil (**Edit**) opens the editor, the play button (**Run**) fixes the layout and is touch-friendly. In Run, the fullscreen button
   (or F11) shows only the widgets on the whole screen; moving the mouse or touching the screen shows a
   small bar with the connection, **Read only / Read/write** and **Exit fullscreen** (or press Esc). In
-  Read/write an amber frame runs around the screen. **Add** shows the widgets
+  Read only a blue frame runs around the screen. **Add** shows the widgets
   by category:
 
   | Category | Widgets |
@@ -264,20 +279,20 @@ to the board shows only the controls, with the same connection.
 - The header shows the name of the dashboard file (the path in the tooltip), a dot while it differs from the file, **Save** (Ctrl+S) and **Revert** (load the file again), as the main window does for sessions.
 - The session keeps the dashboard. **Save** writes it to its own file (`*.x2cd.json`; **Save as…** in Edit for another file) with
   the layout, the scope settings (if a scope widget uses them) and the connection; **Open** loads a
-  dashboard file (or the dashboard of a session file), for example one per test bench. Opening switches
-  the dashboard to Read only; if not connected, it connects with the connection of the file. Start a dashboard
+  dashboard file (or the dashboard of a session file), for example one per test bench. A dashboard opens
+  in Read/write; if not connected, it connects with the connection of the file. Start a dashboard
   directly with `pyx2cscope --dashboard motor.x2cd.json` (see {doc}`cli`). Without a connection the
   dashboard shows a **Connect** button. In a dashboard file, a relative path of a script button or a data
   logger file is relative to the folder of the dashboard file, so a dashboard can be copied together with
   its scripts.
 - Safety, enforced by the backend:
-  - **Read only** (closed padlock, default) only shows values; writes are only accepted in **Read/write**
-    (open padlock, amber when on), switched in the header; it goes back to Read only on disconnect;
+  - **Read/write** (three faders, the default) lets the controls write to the target; **Read only** (eye),
+    switched in the header, only shows values and refuses every write, e.g. to protect a running test;
   - each tile has a minimum and maximum; values outside are rejected;
   - with a **ramp rate**, the value moves to the new target at that rate (units per second);
   - **Restore** (the clock-arrow button in the header, with the number of changed values, or a **Restore
-    button** widget) writes back every value changed since Read/write was switched on, then switches to
-    Read only: a reset after trying setpoints, gains or modes.
+    button** widget) writes back every value changed since the dashboard was opened (or Read/write was
+    switched on again): a reset after trying setpoints, gains or modes.
 
 (demo-dashboard)=
 ### Demo dashboard

@@ -43,6 +43,22 @@ export async function pickFile(mode: "open" | "save", kind: FileKind, options: {
   });
 }
 
+/** A folder of this computer, with the native dialog of the desktop window; null without one or if cancelled. */
+export async function pickFolder(directory = ""): Promise<string | null> {
+  if (!app.info?.desktop) return null;
+  try {
+    const own = (window as any).pywebview?.api?.choose_file;
+    if (own) return (await own("folder", "any", directory || null, null)) ?? null;
+    const result = await api.post<{ path: string | null }>("/api/files/dialog", {
+      mode: "folder", kind: "any", directory: directory || null, filename: null,
+    });
+    return result.path;
+  } catch (error) {
+    toast(errorText(error), "error");
+    return null;
+  }
+}
+
 export function closeFileDialog(path: string | null) {
   const resolve = fileDialog.resolve;
   fileDialog.open = false;

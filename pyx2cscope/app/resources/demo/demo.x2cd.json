@@ -127,7 +127,7 @@
       "writable": false,
       "vars": [],
       "props": {
-        "text": "Read only after opening: switch to Read/write (top right) to write values.",
+        "text": "Read/write: the controls change the simulated motor. The eye (top right) switches to Read only.",
         "size": 13,
         "align": "right",
         "bold": false
@@ -867,7 +867,7 @@
       "writable": false,
       "vars": [],
       "props": {
-        "text": "This dashboard runs on a simulated motor (pyx2cscope --demo), no hardware needed.\n1. Switch to Read/write (top right): the dashboard is read only after opening.\n2. Turn Enable on, then turn the knob or press the buttons; writes from the slider and buttons are ramped.\n3. Raise the load torque: the current, bus voltage and temperature follow; above 85 °C the motor trips.\n   Clear the fault flags (click the bits) to restart. Restore writes back everything changed since arming.\n4. Edit (pencil) to move, resize or configure widgets; Save as to keep your own copy.",
+        "text": "This dashboard runs on a simulated motor (pyx2cscope --demo), no hardware needed.\n1. The dashboard opens in Read/write; the eye (top right) switches to Read only, which only shows values.\n2. Turn Enable on, then turn the knob or press the buttons; writes from the slider and buttons are ramped.\n3. Raise the load torque: the current, bus voltage and temperature follow; above 85 °C the motor trips.\n   Clear the fault flags (click the bits) to restart. Restore writes back everything changed since opening.\n4. Edit (pencil) to move, resize or configure widgets; Save as to keep your own copy.",
         "size": 13,
         "align": "left",
         "bold": false

@@ -1,5 +1,6 @@
 """Tests of the access control (pyx2cscope.app.auth) and the external access (pyx2cscope.app.remote)."""
 
+import os
 import socket
 
 import pytest
@@ -12,6 +13,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from pyx2cscope.app import auth  # noqa: E402
 from pyx2cscope.app.core import AppCore  # noqa: E402
+from pyx2cscope.app.files import FileAccess  # noqa: E402
 from pyx2cscope.app.remote import RemoteAccess  # noqa: E402
 from pyx2cscope.app.server import create_app  # noqa: E402
 from tests.utils.fake_x2cscope import FakeX2CScope  # noqa: E402
@@ -19,6 +21,7 @@ from tests.utils.fake_x2cscope import FakeX2CScope  # noqa: E402
 PASSWORD = "s3cret-pass"
 NAME = "Anna (lab PC)"
 HTTP_OK = 200
+HTTP_BAD_REQUEST = 400
 HTTP_SEE_OTHER = 303
 HTTP_UNAUTHORIZED = 401
 HTTP_FORBIDDEN = 403
@@ -253,7 +256,7 @@ def test_sign_in_needs_a_name_and_shows_it(core, tmp_path, remote):
     with client_for(core, tmp_path, remote, REMOTE) as c, client_for(core, tmp_path, remote, LOCAL) as local:
         assert 'name="name"' in c.get("/").text
         missing = c.post("/login", data={"name": "  ", "password": PASSWORD})
-        assert missing.status_code == HTTP_UNAUTHORIZED and "Enter your name" in missing.text
+        assert missing.status_code == HTTP_UNAUTHORIZED and "Please enter your name" in missing.text
         c.post("/login", data={"name": "  Anna\n (lab PC) ", "password": PASSWORD})
         assert c.get("/api/status").status_code == HTTP_OK
         [client] = local.get("/api/remote").json()["clients"]
@@ -295,3 +298,37 @@ def test_sign_out_one_device(core, tmp_path, remote):
         restarted = auth.Credentials(remote.credentials.folder)
         assert restarted.session_info(bob.cookies[auth.COOKIE_NAME]) is None
         assert restarted.session_info(anna.cookies[auth.COOKIE_NAME]) is not None
+
+
+def test_home_folder_is_not_shared_by_default(tmp_path, monkeypatch):
+    """Without --root only the working folder is shared, not the home folder with every personal file."""
+    work = tmp_path / "work"
+    work.mkdir()
+    monkeypatch.chdir(work)
+    files = FileAccess(desktop=False, config_folder=str(tmp_path / "config"))
+    assert files.roots == [work.resolve()]
+    assert not files.allowed(str(tmp_path / "other.elf"))
+
+
+def test_shared_folders_of_settings_and_files_in_use(core, tmp_path, remote):
+    """Folders of Settings are kept for the next start, the folders of files in use are shared too.
+
+    Only this computer changes them, and a whole drive is refused.
+    """
+    bench, firmware = tmp_path / "bench", tmp_path / "fw" / "out"
+    bench.mkdir()
+    firmware.mkdir(parents=True)
+    core.files.base = []                               # nothing shared from the start for this test
+    with client_for(core, tmp_path, remote, REMOTE) as c, client_for(core, tmp_path, remote, LOCAL) as local:
+        c.post("/login", data={"name": NAME, "password": PASSWORD})
+        assert c.put("/api/files/shared", json={"folders": [str(bench)]}).status_code == HTTP_FORBIDDEN
+        drive = os.path.abspath(os.sep)
+        assert local.put("/api/files/shared", json={"folders": [drive]}).status_code == HTTP_BAD_REQUEST
+        folders = local.put("/api/files/shared", json={"folders": [str(bench)]}).json()["folders"]
+        assert folders == [{"path": str(bench.resolve()), "source": "settings"}]
+        assert c.get("/api/files", params={"path": str(bench)}).status_code == HTTP_OK
+        assert c.get("/api/files", params={"path": str(firmware)}).status_code == HTTP_FORBIDDEN
+        core.script_path = str(firmware / "test.py")    # a file in use: its folder is shared
+        assert c.get("/api/files", params={"path": str(firmware)}).status_code == HTTP_OK
+    restarted = FileAccess(desktop=False, roots=[str(tmp_path / "work")], config_folder=str(tmp_path / "config"))
+    assert bench.resolve() in restarted.roots

@@ -78,10 +78,11 @@ Quick reference
        ``-e``, ``-p`` or ``--session``.
    * - ``--root <folder>``
      - —
-     - With ``-w``: a folder the built-in file browser shares; repeat for
-       several.  Default: the home folder and the current folder.  The
-       folders of the files given with ``-e`` and ``--session`` are shared
-       automatically.
+     - A folder other computers may use in the built-in file browser; repeat
+       for several.  Default: the current folder (not the home folder).  More
+       folders are added in the **Settings** view; the folders of the files
+       in use (ELF, session, dashboard, script, and the files of ``-e``,
+       ``--session``, ``--dashboard``) are shared too.
    * - ``--log-level <level>``
      - ``-l``
      - Logging verbosity.  One of ``DEBUG``, ``INFO``, ``WARNING``,

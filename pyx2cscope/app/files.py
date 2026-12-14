@@ -1,10 +1,19 @@
 """File access of the application. The backend opens and saves every file; the browser only shows paths.
 
 - Desktop (pywebview): native file dialogs, any path on this computer.
-- Remote (browser): a built-in file browser limited to configured root folders on the machine that runs
-  pyX2Cscope; uploads copy a file from the client into the upload folder (inside a root).
+- Remote (browser): a built-in file browser limited to the shared folders of the machine that runs
+  pyX2Cscope; uploads copy a file from the client into the upload folder (inside the first shared folder).
+
+The shared folders are not the home folder (it holds every personal file). They are:
+
+- the folders of ``--root``, else the working folder of pyX2Cscope;
+- the folders added in the Settings view (kept in ``app_shared_folders.json`` of the user configuration folder);
+- the folders of the files in use: the variable file of the connection, the session, the dashboard and
+  the script, and of the files given on the command line.
 """
 
+import json
+import logging
 import os
 import re
 from pathlib import Path
@@ -25,6 +34,7 @@ FILE_KINDS = {
     "any": ["All files (*.*)"],
 }
 UPLOAD_DIR_NAME = "pyx2cscope_uploads"
+SHARED_FOLDERS_FILE = "app_shared_folders.json"
 MAX_UPLOAD_BYTES = 256 * 1024 * 1024
 SAFE_NAME = re.compile(r"[^A-Za-z0-9._ -]+")
 
@@ -43,21 +53,87 @@ def extensions(kind: str) -> List[str]:
 class FileAccess:
     """Which files the clients may use, and how they choose them."""
 
-    def __init__(self, desktop: bool, roots: Optional[Sequence[str]] = None):
+    def __init__(self, desktop: bool, roots: Optional[Sequence[str]] = None, config_folder: Optional[str] = None,
+                 in_use: Optional[Callable[[], Sequence[Optional[str]]]] = None):
         """Create the file access rules.
 
         Args:
-            desktop: True for the desktop window (native dialogs, no restriction).
-            roots: Folders the remote file browser may show (default: the home folder and the working folder).
+            desktop: True for the desktop window (native dialogs, no restriction on this computer).
+            roots: Folders of ``--root`` (default: the working folder).
+            config_folder: Where the folders added in the Settings view are kept (None: not kept).
+            in_use: Returns the files in use (variable file, session, dashboard, script); their folders are shared.
         """
         self.desktop = desktop
-        roots = roots or [str(Path.home()), os.getcwd()]
-        self.roots: List[Path] = []
-        for root in roots:
-            path = Path(root).expanduser().resolve()
-            if path.is_dir() and path not in self.roots:
-                self.roots.append(path)
+        self.base: List[Path] = _folders(roots or [os.getcwd()])
+        self.added: List[Path] = []                # folders of files given on the command line
+        self.config_folder = config_folder
+        self.saved: List[Path] = _folders(self._load())
+        self.in_use = in_use or (lambda: [])
         self.dialog: Optional[DialogFunction] = None
+
+    def _load(self) -> List[str]:
+        if not self.config_folder:
+            return []
+        try:
+            with open(os.path.join(self.config_folder, SHARED_FOLDERS_FILE), encoding="utf-8") as f:
+                data = json.load(f)
+            return [str(p) for p in data.get("folders", [])] if isinstance(data, dict) else []
+        except (OSError, ValueError):
+            return []
+
+    @property
+    def roots(self) -> List[Path]:
+        """Every shared folder: ``--root`` or the working folder, the Settings, the files in use."""
+        folders: List[Path] = []
+        for folder in [*self.base, *self.saved, *self.added, *self._in_use_folders()]:
+            if folder not in folders and not any(r in folder.parents for r in folders):
+                folders = [r for r in folders if folder not in r.parents] + [folder]
+        return folders
+
+    def _in_use_folders(self) -> List[Path]:
+        try:
+            files = [f for f in self.in_use() if f]
+        except Exception:  # noqa: BLE001 - a broken callback must not open or close access
+            logging.exception("could not list the files in use")
+            return []
+        return _folders(os.path.dirname(os.path.abspath(f)) for f in files)
+
+    def shared(self) -> List[Dict[str, str]]:
+        """The shared folders for the Settings view: ``[{"path", "source"}]``, source settings/start/in use."""
+        result: List[Dict[str, str]] = []
+        seen = set()
+        for source, folders in (("start", self.base + self.added), ("settings", self.saved),
+                                ("in use", self._in_use_folders())):
+            for folder in folders:
+                if folder not in seen:
+                    seen.add(folder)
+                    result.append({"path": str(folder), "source": source})
+        return result
+
+    def set_saved(self, folders: Sequence[str]):
+        """Replace the folders added in the Settings view and keep them for the next start.
+
+        Args:
+            folders: Existing folders of this computer.
+
+        Raises:
+            NotADirectoryError: If one is not an existing folder.
+            ValueError: If one is the root of a drive (the whole drive would be shared).
+        """
+        resolved = []
+        for folder in folders:
+            path = Path(folder).expanduser().resolve()
+            if not path.is_dir():
+                raise NotADirectoryError(f"{folder} is not a folder")
+            if path.parent == path:
+                raise ValueError(f"{path} is a whole drive: share a folder on it")
+            if path not in resolved:
+                resolved.append(path)
+        self.saved = resolved
+        if self.config_folder:
+            os.makedirs(self.config_folder, exist_ok=True)
+            with open(os.path.join(self.config_folder, SHARED_FOLDERS_FILE), "w", encoding="utf-8") as f:
+                json.dump({"folders": [str(p) for p in resolved]}, f, indent=2)
 
     @property
     def unrestricted(self) -> bool:
@@ -74,8 +150,8 @@ class FileAccess:
             path: A file, e.g. the ELF file of ``-e`` or the session of ``--session``.
         """
         folder = Path(path).expanduser().resolve().parent
-        if folder.is_dir() and not self.allowed(str(folder)):
-            self.roots.append(folder)
+        if folder.is_dir() and folder not in self.added:
+            self.added.append(folder)
 
     @property
     def upload_dir(self) -> Path:
@@ -190,3 +266,16 @@ class FileAccess:
         if not self.unrestricted or self.dialog is None:
             raise RuntimeError("no native file dialog, use the file browser")
         return self.dialog(mode, FILE_KINDS.get(kind, FILE_KINDS["any"]), directory, filename)
+
+
+def _folders(paths) -> List[Path]:
+    """Return the existing folders of ``paths``, resolved, without repeats."""
+    result: List[Path] = []
+    for path in paths:
+        try:
+            folder = Path(path).expanduser().resolve()
+        except (OSError, RuntimeError):
+            continue
+        if folder.is_dir() and folder not in result:
+            result.append(folder)
+    return result

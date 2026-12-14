@@ -6,12 +6,14 @@
     <link rel="icon" type="image/png" href="/logo.png" />
     <title>pyX2Cscope</title>
     <script>
-      document.documentElement.dataset.theme = localStorage.getItem("pyx2cscope-theme") || "dark";
+      // the theme chosen in this browser, else the one of the system
+      document.documentElement.dataset.theme = localStorage.getItem("pyx2cscope-theme")
+        || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
     </script>
-    <script type="module" crossorigin src="/assets/index-tPlUZ1WN.js"></script>
-    <link rel="modulepreload" crossorigin href="/assets/describe.svelte-C0Cm4ykc.js">
+    <script type="module" crossorigin src="/assets/index-ruyBqFEi.js"></script>
+    <link rel="modulepreload" crossorigin href="/assets/describe.svelte-DL9neTre.js">
     <link rel="stylesheet" crossorigin href="/assets/describe-CWLTO0ey.css">
-    <link rel="stylesheet" crossorigin href="/assets/index-dmtZbFTL.css">
+    <link rel="stylesheet" crossorigin href="/assets/index-DYOeCfNg.css">
   </head>
   <body>
     <div id="app"></div>
